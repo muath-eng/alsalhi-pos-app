@@ -2,7 +2,7 @@
 
 <?php
 $typeLabels = ['customer' => 'العملاء', 'supplier' => 'الموردون', 'employee' => 'الموظفون'];
-$balanceLabel = $type === 'supplier' ? ($balance >= 0 ? 'مستحق للمورد' : 'لنا لدى المورد') : ($balance >= 0 ? 'مستحق لنا' : 'رصيد دائن');
+$balanceLabel = $type === 'supplier' ? ($balance >= 0 ? 'مستحق للمورد' : 'لنا لدى المورد') : ($type === 'employee' ? ($balance >= 0 ? 'مستحق على الموظف' : 'مستحق للموظف') : ($balance >= 0 ? 'مستحق لنا' : 'رصيد دائن'));
 ?>
 
 <div class="page-header">
