@@ -339,10 +339,10 @@
         if ($('#expected_cash_amount').length) {
             const expectedCash = parseFloat($('#expected_cash_amount').data('amount')) || 0;
             const updateCashDifference = function() {
-                let rawAmount = ($('#closed_amount_cash').val() || '').trim().replace(/\\s/g, '');
+                let rawAmount = ($('#closed_amount_cash').val() || '').trim().replace(/\s/g, '');
                 if (rawAmount.indexOf('.') >= 0 && rawAmount.indexOf(',') >= 0) {
                     rawAmount = rawAmount.lastIndexOf(',') > rawAmount.lastIndexOf('.')
-                        ? rawAmount.replace(/\\./g, '').replace(',', '.')
+                        ? rawAmount.replace(/\./g, '').replace(',', '.')
                         : rawAmount.replace(/,/g, '');
                 } else {
                     rawAmount = rawAmount.replace(',', '.');
