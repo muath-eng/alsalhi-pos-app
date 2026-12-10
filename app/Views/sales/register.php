@@ -126,7 +126,8 @@ helper('url');
                     <label for="item" class="control-label"><?= lang(ucfirst($controller_name) . '.find_or_scan_item_or_receipt') ?></label>
                 </li>
                 <li class="pull-left">
-                    <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => ++$tabindex]) ?>
+                    <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => ++$tabindex, 'aria-describedby' => 'sales_item_shortcut_hint']) ?>
+                    <small id="sales_item_shortcut_hint" class="help-block supermarket-item-search-shortcut">F2 للعودة إلى حقل الصنف ومسح الباركود.</small>
                     <span class="ui-helper-hidden-accessible" role="status"></span>
                 </li>
                 <li class="pull-right">
@@ -627,6 +628,20 @@ helper('url');
     };
 
     $(document).ready(function() {
+        // F2 returns focus to the item/ barcode field for faster cashier workflows.
+        $(document).on('keydown', function(event) {
+            if (event.key !== 'F2') {
+                return;
+            }
+
+            const target = event.target;
+            if (target && $(target).is('input, textarea, select') && target.id !== 'item') {
+                return;
+            }
+
+            event.preventDefault();
+            $('#item').val('').trigger('focus');
+        });
         const redirect = function() {
             window.location.href = "<?= site_url('sales'); ?>";
         };
