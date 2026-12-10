@@ -1,14 +1,10 @@
 FROM php:8.2-apache AS ospos
 LABEL maintainer="jekkos"
 
+# Keep only extensions required by composer.json to minimize build disk usage.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libicu-dev \
-        libjpeg62-turbo-dev \
-        libpng-dev \
-        libfreetype6-dev \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install mysqli bcmath intl gd \
+    && apt-get install -y --no-install-recommends libicu-dev \
+    && docker-php-ext-install mysqli intl \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
     && a2enmod rewrite
