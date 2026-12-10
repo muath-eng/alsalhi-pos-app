@@ -188,7 +188,7 @@ class Receiving extends Model
         // Supplier account: invoice/return first, then the amount actually paid.
         // A non-due payment method with an empty tendered field means paid in full,
         // preserving the traditional OSPOS receiving workflow.
-        if ($supplier->exists($supplier_id)) {
+        if ($supplier->exists($supplier_id) && $payment_type !== null) {
             $paidAmount = min(abs($totalAmount), max(0, abs($amountTendered)));
             if ($paidAmount == 0 && $payment_type !== lang('Sales.due')) {
                 $paidAmount = abs($totalAmount);
