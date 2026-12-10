@@ -41,7 +41,7 @@ class Account_ledger extends Secure_Controller
 
         $running = 0.0;
         foreach ($entries as &$entry) {
-            $debit = (float) $entry['amount'] * ($entry['entry_type'] === 'debit' ? 1 : -1);
+            $debit = (float) $entry['amount'] * (in_array($entry['entry_type'], ['debit', 'opening_debit'], true) ? 1 : -1);
             $running += $debit;
             $entry['running_balance'] = $type === 'supplier' ? -$running : $running;
         }
