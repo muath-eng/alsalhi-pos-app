@@ -31,7 +31,8 @@
         "dompdf/dompdf": "^3.1.6",
         "ezyang/htmlpurifier": "^4.19",
         "picqer/php-barcode-generator": "^2.4.0",
-        "tamtamchik/namecase": "^3.0.0"
+        "tamtamchik/namecase": "^3.0.0",
+        "ext-mysqli": "*"
     },
     "require-dev": {
         "codeigniter/coding-standard": "^1.9",
