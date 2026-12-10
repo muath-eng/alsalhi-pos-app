@@ -2,17 +2,17 @@
 
 namespace App\Controllers;
 
-use App\Models\Account_ledger;
+use App\Models\Account_ledger as AccountLedgerModel;
 use CodeIgniter\HTTP\ResponseInterface;
 
 class Account_ledger extends Secure_Controller
 {
-    private Account_ledger $ledger;
+    private AccountLedgerModel $ledger;
 
     public function __construct()
     {
         parent::__construct('account_ledger');
-        $this->ledger = model(Account_ledger::class);
+        $this->ledger = model(AccountLedgerModel::class);
     }
 
     public function getIndex(): string
