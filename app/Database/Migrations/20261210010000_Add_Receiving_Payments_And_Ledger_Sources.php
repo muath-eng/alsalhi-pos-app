@@ -10,7 +10,6 @@ class Migration_Add_Receiving_Payments_And_Ledger_Sources extends Migration
     {
         $this->forge->addColumn('receivings', [
             'amount_tendered' => ['type' => 'DECIMAL', 'constraint' => '15,2', 'default' => 0],
-            'payment_reference' => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true]
         ]);
 
         // Preserve historical cash purchases in cash-up calculations.
@@ -41,7 +40,7 @@ class Migration_Add_Receiving_Payments_And_Ledger_Sources extends Migration
 
     public function down(): void
     {
-        $this->forge->dropColumn('receivings', ['amount_tendered', 'payment_reference']);
+        $this->forge->dropColumn('receivings', ['amount_tendered']);
         $this->forge->dropColumn('account_ledger', ['source_type', 'source_id', 'source_key']);
     }
 }
