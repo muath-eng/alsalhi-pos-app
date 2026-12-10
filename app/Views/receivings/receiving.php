@@ -484,6 +484,7 @@ if (isset($success)) {
 
         $("#supplier").autocomplete({
             source: '<?= "suppliers/suggest" ?>',
+            minLength: 0,
             minChars: 0,
             delay: 10,
             select: function(a, ui) {
