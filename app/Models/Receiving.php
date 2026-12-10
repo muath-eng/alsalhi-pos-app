@@ -315,7 +315,7 @@ class Receiving extends Model
             . ' THEN (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity)'
             . ' - (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity * receivings_items.discount / 100)'
             . ' ELSE (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity)'
-            . ' - receivings_items.discount END';
+            . ' - (CASE WHEN receivings_items.quantity_purchased < 0 THEN -receivings_items.discount ELSE receivings_items.discount END) END';
 
         $builder->select('COALESCE(SUM(' . $discountExpression . '), 0) AS cash_total', false);
         $builder->join('receivings', 'receivings.receiving_id = receivings_items.receiving_id', 'inner');
@@ -373,8 +373,8 @@ class Receiving extends Model
             'receivings_items.line AS line',
             'MAX(`serialnumber`) AS serialnumber',
             'MAX(`' . $dbPrefix . 'receivings_items`.`description`) AS description',
-            'MAX(CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `discount` END) AS subtotal',
-            'MAX(CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `discount` END) AS total',
+            'MAX(CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - (CASE WHEN `quantity_purchased` < 0 THEN -`discount` ELSE `discount` END) END) AS subtotal',
+            'MAX(CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - (CASE WHEN `quantity_purchased` < 0 THEN -`discount` ELSE `discount` END) END) AS total',
             'MAX((CASE WHEN `' . $dbPrefix . 'receivings_items`.`discount_type` = ' . PERCENT . ' THEN `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` * `discount` / 100 ELSE `item_unit_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` - discount END) - (`item_cost_price` * `quantity_purchased`)) AS profit',
             'MAX(`item_cost_price` * `quantity_purchased` * `' . $dbPrefix . 'receivings_items`.`receiving_quantity` ) AS cost'
         ]);
