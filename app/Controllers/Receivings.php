@@ -351,10 +351,12 @@ class Receivings extends Secure_Controller
         $data['payment_type'] = $this->request->getPost('payment_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $data['amount_tendered'] = $this->request->getPost('amount_tendered') !== null && $this->request->getPost('amount_tendered') !== ''
             ? max(0, parse_decimals($this->request->getPost('amount_tendered'))) : 0;
+        if ($data['payment_type'] !== null && $data['payment_type'] !== lang('Sales.due') && $data['amount_tendered'] <= 0) {
+            $data['amount_tendered'] = abs($data['total']);
+        }
         $data['show_stock_locations'] = $this->stock_location->showLocations('receivings');
         $data['stock_location'] = $this->receiving_lib->get_stock_source();
-        if ($this->request->getPost('amount_tendered') != null) {
-            $data['amount_tendered'] = parse_decimals($this->request->getPost('amount_tendered'));
+        if ($this->request->getPost('amount_tendered') !== null || $data['amount_tendered'] > 0) {
             $data['amount_change'] = to_currency($data['amount_tendered'] - $data['total']);
         }
 
