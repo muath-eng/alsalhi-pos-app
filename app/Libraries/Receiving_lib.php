@@ -496,6 +496,9 @@ class Receiving_lib
         if ($discountType == PERCENT) {
             $discount_fraction = bcdiv($discount, 100);
             $discount_amount = bcmul($total, $discount_fraction);
+        } elseif ($quantity < 0) {
+            // A fixed discount must reverse with the quantity on a purchase return.
+            $discount_amount = bcmul($discount_amount, -1);
         }
 
         return bcsub($total, $discount_amount);
