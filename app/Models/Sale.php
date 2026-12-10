@@ -502,8 +502,9 @@ class Sale extends Model
                 }
             }
 
-            if ($success) {
-                $this->sync_customer_ledger((int) $saleId);
+            if ($success && !$this->sync_customer_ledger((int) $saleId)) {
+                $this->db->transRollback();
+                return false;
             }
 
             $this->db->transComplete();
@@ -701,7 +702,10 @@ class Sale extends Model
             }
         }
 
-        $this->sync_customer_ledger($saleId);
+        if (!$this->sync_customer_ledger($saleId)) {
+            $this->db->transRollback();
+            return -1;
+        }
 
         $this->db->transComplete();
 
@@ -716,14 +720,13 @@ class Sale extends Model
      * Rebuild the customer's ledger entries from the completed sale and its payments.
      * This keeps edits and repeated saves idempotent.
      */
-    private function sync_customer_ledger(int $saleId): void
+    private function sync_customer_ledger(int $saleId): bool
     {
         $sale = $this->db->table('sales')->where('sale_id', $saleId)->get()->getRowArray();
         $ledger = model(Account_ledger::class);
 
         if (!$sale || (int) $sale['sale_status'] !== COMPLETED || empty($sale['customer_id'])) {
-            $ledger->delete_source_entries('sale', $saleId);
-            return;
+            return $ledger->delete_source_entries('sale', $saleId);
         }
 
         $decimals = totals_decimals();
@@ -800,7 +803,7 @@ class Sale extends Model
             ];
         }
 
-        $ledger->replace_source_entries('sale', $saleId, $entries);
+        return $ledger->replace_source_entries('sale', $saleId, $entries);
     }
 
     private function lockSuspendedSale(int $saleId): bool
