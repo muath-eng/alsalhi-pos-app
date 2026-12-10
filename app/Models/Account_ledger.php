@@ -90,4 +90,61 @@ class Account_ledger extends Model
         $signed = (float) ($row->balance ?? 0);
         return $type === 'supplier' ? -$signed : $signed;
     }
+
+    /**
+     * Replace all automatically generated entries for one source document.
+     * source_key is unique, making repeated completion calls idempotent.
+     *
+     * @param string $sourceType
+     * @param int $sourceId
+     * @param array $entries
+     * @return bool
+     */
+    public function replace_source_entries(string $sourceType, int $sourceId, array $entries): bool
+    {
+        $this->db->table('account_ledger')
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->delete();
+
+        foreach ($entries as $entry) {
+            if (empty($entry['person_id']) || empty($entry['party_type']) || empty($entry['entry_type']) || (float) ($entry['amount'] ?? 0) <= 0) {
+                continue;
+            }
+
+            $key = $sourceType . ':' . $sourceId . ':' . $entry['source_key'];
+            $saved = $this->db->table('account_ledger')->insert([
+                'person_id' => (int) $entry['person_id'],
+                'party_type' => $entry['party_type'],
+                'transaction_date' => $entry['transaction_date'] ?? date('Y-m-d'),
+                'entry_type' => $entry['entry_type'],
+                'amount' => number_format((float) $entry['amount'], 2, '.', ''),
+                'reference' => $entry['reference'] ?? null,
+                'description' => $entry['description'] ?? null,
+                'employee_id' => (int) ($entry['employee_id'] ?? 0),
+                'created_at' => date('Y-m-d H:i:s'),
+                'source_type' => $sourceType,
+                'source_id' => $sourceId,
+                'source_key' => $key
+            ]);
+
+            if (!$saved) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Remove generated ledger entries when their source document is deleted.
+     */
+    public function delete_source_entries(string $sourceType, int $sourceId): bool
+    {
+        return $this->db->table('account_ledger')
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->delete();
+    }
+
 }
