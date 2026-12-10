@@ -359,26 +359,34 @@ class Receiving extends Model
     public function get_cash_payments_total(array $inputs): float
     {
         $config = config(OSPOS::class)->settings;
-        $builder = $this->db->table('receivings_items');
-        $discountExpression = 'CASE WHEN receivings_items.discount_type = ' . PERCENT
-            . ' THEN (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity)'
-            . ' - (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity * receivings_items.discount / 100)'
-            . ' ELSE (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity)'
-            . ' - (CASE WHEN receivings_items.quantity_purchased < 0 THEN -receivings_items.discount ELSE receivings_items.discount END) END';
-
-        $builder->select('COALESCE(SUM(' . $discountExpression . '), 0) AS cash_total', false);
-        $builder->join('receivings', 'receivings.receiving_id = receivings_items.receiving_id', 'inner');
+        $builder = $this->db->table('receivings');
+        $builder->select(
+            'COALESCE(SUM(CASE WHEN receiving_totals.net_quantity < 0 '
+            . 'THEN -ABS(receivings.amount_tendered) ELSE ABS(receivings.amount_tendered) END), 0) AS cash_total',
+            false
+        );
+        $builder->join(
+            '(SELECT receiving_id, SUM(quantity_purchased * CASE WHEN receiving_quantity = 0 THEN 1 ELSE receiving_quantity END) AS net_quantity '
+            . 'FROM ' . $this->db->prefixTable('receivings_items') . ' GROUP BY receiving_id) AS receiving_totals',
+            'receiving_totals.receiving_id = receivings.receiving_id',
+            'inner',
+            false
+        );
         $builder->where('receivings.payment_type', lang('Sales.cash'));
 
         if (empty($config['date_or_time_format'])) {
             $builder->where(
                 'DATE(receivings.receiving_time) BETWEEN ' . $this->db->escape($inputs['start_date'])
-                    . ' AND ' . $this->db->escape($inputs['end_date'])
+                . ' AND ' . $this->db->escape($inputs['end_date']),
+                null,
+                false
             );
         } else {
             $builder->where(
                 'receivings.receiving_time BETWEEN ' . $this->db->escape(rawurldecode($inputs['start_date']))
-                    . ' AND ' . $this->db->escape(rawurldecode($inputs['end_date']))
+                . ' AND ' . $this->db->escape(rawurldecode($inputs['end_date'])),
+                null,
+                false
             );
         }
 
