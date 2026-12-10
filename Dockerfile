@@ -2,11 +2,12 @@ FROM php:8.2-apache AS ospos
 LABEL maintainer="jekkos"
 
 # Keep only extensions required by composer.json to minimize build disk usage.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libicu-dev \
+RUN mkdir -p /tmp/apt-cache/archives/partial \
+    && apt-get -o Dir::Cache::archives=/tmp/apt-cache/archives update \
+    && apt-get -o Dir::Cache::archives=/tmp/apt-cache/archives install -y --no-install-recommends libicu-dev \
     && docker-php-ext-install mysqli intl \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* \
+    && apt-get -o Dir::Cache::archives=/tmp/apt-cache/archives clean \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /tmp/apt-cache \
     && a2enmod rewrite
 
 RUN echo "date.timezone = \"${PHP_TIMEZONE}\"" > /usr/local/etc/php/conf.d/timezone.ini \
