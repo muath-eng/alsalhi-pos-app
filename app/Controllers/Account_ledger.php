@@ -68,14 +68,21 @@ class Account_ledger extends Secure_Controller
         $description = trim((string) $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS));
         $reference = trim((string) $this->request->getPost('reference', FILTER_SANITIZE_FULL_SPECIAL_CHARS));
 
+        $isOpening = in_array($entryType, ['opening_debit', 'opening_credit'], true);
+
         if (!in_array($type, ['customer', 'supplier', 'employee'], true)
             || !$this->ledger->party_exists($type, $personId)
-            || !in_array($entryType, ['debit', 'credit'], true)
+            || !in_array($entryType, ['debit', 'credit', 'opening_debit', 'opening_credit'], true)
             || !is_numeric($amountRaw) || (float) $amountRaw <= 0
             || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)
             || strtotime($date) === false
         ) {
             return redirect()->back()->withInput()->with('error', 'تحقق من نوع الحساب والاسم والتاريخ والمبلغ.');
+        }
+
+        if ($isOpening && $this->ledger->has_opening_entry($type, $personId)) {
+            return redirect()->to(site_url('account_ledger?type=' . rawurlencode($type) . '&person_id=' . $personId))
+                ->with('error', 'تم تسجيل الرصيد الافتتاحي لهذا الحساب مسبقاً.');
         }
 
         $employeeId = (int) $this->employee->get_logged_in_employee_info()->person_id;
