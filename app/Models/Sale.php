@@ -509,6 +509,8 @@ class Sale extends Model
 
             $this->db->transComplete();
             $success &= $this->db->transStatus();
+        } elseif ($success && !$this->sync_customer_ledger((int) $saleId)) {
+            $success = false;
         }
 
         return $success;
