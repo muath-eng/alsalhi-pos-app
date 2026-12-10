@@ -106,6 +106,25 @@
             </div>
         </div>
 
+        <?php if (isset($cash_ups_info->expected_amount_cash)) { ?>
+            <div class="form-group form-group-sm">
+                <?= form_label(lang('Cashups.expected_cash'), 'expected_cash_amount', ['class' => 'control-label col-xs-3']) ?>
+                <div class="col-xs-4">
+                    <div class="input-group input-group-sm">
+                        <?php if (!is_right_side_currency_symbol()): ?>
+                            <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                        <?php endif; ?>
+                        <input type="text" id="expected_cash_amount" class="form-control input-sm" readonly
+                            data-amount="<?= esc(number_format((float) $cash_ups_info->expected_amount_cash, 2, '.', '')) ?>"
+                            value="<?= esc(to_currency_no_money($cash_ups_info->expected_amount_cash)) ?>">
+                        <?php if (is_right_side_currency_symbol()): ?>
+                            <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </div>
+        <?php } ?>
+
         <div class="form-group form-group-sm">
             <?= form_label(lang('Cashups.closed_amount_cash'), 'closed_amount_cash', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-4">
@@ -125,6 +144,15 @@
                 </div>
             </div>
         </div>
+
+        <?php if (isset($cash_ups_info->expected_amount_cash)) { ?>
+            <div class="form-group form-group-sm">
+                <?= form_label(lang('Cashups.cash_difference'), 'cash_difference_value', ['class' => 'control-label col-xs-3']) ?>
+                <div class="col-xs-4">
+                    <span id="cash_difference_value" class="form-control-static">0.00</span>
+                </div>
+            </div>
+        <?php } ?>
 
         <div class="form-group form-group-sm">
             <?= form_label(lang('Cashups.note'), 'note', ['class' => 'control-label col-xs-3']) ?>
@@ -307,6 +335,25 @@
                 'json'
             );
         });
+
+        if ($('#expected_cash_amount').length) {
+            const expectedCash = parseFloat($('#expected_cash_amount').data('amount')) || 0;
+            const updateCashDifference = function() {
+                let rawAmount = ($('#closed_amount_cash').val() || '').trim().replace(/\s/g, '');
+                if (rawAmount.indexOf('.') >= 0 && rawAmount.indexOf(',') >= 0) {
+                    rawAmount = rawAmount.lastIndexOf(',') > rawAmount.lastIndexOf('.')
+                        ? rawAmount.replace(/\./g, '').replace(',', '.')
+                        : rawAmount.replace(/,/g, '');
+                } else {
+                    rawAmount = rawAmount.replace(',', '.');
+                }
+                const actualCash = parseFloat(rawAmount) || 0;
+                const difference = actualCash - expectedCash;
+                $('#cash_difference_value').text(difference.toFixed(2));
+            };
+            $('#closed_amount_cash').on('input change', updateCashDifference);
+            updateCashDifference();
+        }
 
         const submit_form = function() {
             $(this).ajaxSubmit({

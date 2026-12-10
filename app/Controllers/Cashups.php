@@ -176,6 +176,7 @@ class Cashups extends Secure_Controller
 
         $this->subtractCashExpenses($cashUpsInfo, $inputs);
         $this->subtractCashReceivings($cashUpsInfo, $inputs);
+        $cashUpsInfo->expected_amount_cash = $cashUpsInfo->closed_amount_cash;
 
         $cashUpsInfo->closed_amount_total = $this->calculateTotal(new CashupAmounts(
             $cashUpsInfo->open_amount_cash,

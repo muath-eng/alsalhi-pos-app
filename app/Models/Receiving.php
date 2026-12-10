@@ -100,7 +100,7 @@ class Receiving extends Model
     /**
      * @throws ReflectionException
      */
-    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, int $receivingId = NEW_ENTRY): int
+    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, float $amountTendered, float $totalAmount, int $receivingId = NEW_ENTRY): int
     {
         $attribute = model(Attribute::class);
         $inventory = model('Inventory');
@@ -117,6 +117,7 @@ class Receiving extends Model
             'supplier_id'    => $supplier->exists($supplier_id) ? $supplier_id : null,
             'employee_id'    => $employeeId,
             'payment_type'   => $payment_type,
+            'amount_tendered' => number_format(min(abs($totalAmount), max(0, abs($amountTendered))), 2, '.', ''),
             'comment'        => $comment,
             'reference'      => $reference
         ];
@@ -184,6 +185,51 @@ class Receiving extends Model
             $attribute->copy_attribute_links($item_data['item_id'], 'receiving_id', $receivingId);
         }
 
+        // Supplier account: invoice/return first, then the amount actually paid.
+        // A non-due payment method with an empty tendered field means paid in full,
+        // preserving the traditional OSPOS receiving workflow.
+        if ($supplier->exists($supplier_id) && $payment_type !== null) {
+            $paidAmount = min(abs($totalAmount), max(0, abs($amountTendered)));
+            if ($paidAmount == 0 && $payment_type !== lang('Sales.due')) {
+                $paidAmount = abs($totalAmount);
+            }
+
+            $ledger = model(Account_ledger::class);
+            $isReturn = $totalAmount < 0;
+            $entries = [
+                [
+                    'source_key' => 'invoice',
+                    'person_id' => $supplier_id,
+                    'party_type' => 'supplier',
+                    'transaction_date' => date('Y-m-d'),
+                    'entry_type' => $isReturn ? 'debit' : 'credit',
+                    'amount' => abs($totalAmount),
+                    'reference' => $reference !== '' ? $reference : 'RECV ' . $receivingId,
+                    'description' => $isReturn ? 'مرتجع مشتريات RECV ' . $receivingId : 'فاتورة مشتريات RECV ' . $receivingId,
+                    'employee_id' => $employeeId
+                ]
+            ];
+
+            if ($paidAmount > 0) {
+                $entries[] = [
+                    'source_key' => 'payment',
+                    'person_id' => $supplier_id,
+                    'party_type' => 'supplier',
+                    'transaction_date' => date('Y-m-d'),
+                    'entry_type' => $isReturn ? 'credit' : 'debit',
+                    'amount' => $paidAmount,
+                    'reference' => $reference !== '' ? $reference : 'RECV ' . $receivingId,
+                    'description' => $isReturn ? 'استرداد نقدي/مدفوعات مرتجع RECV ' . $receivingId : 'سداد مشتريات RECV ' . $receivingId,
+                    'employee_id' => $employeeId
+                ];
+            }
+
+            if (!$ledger->replace_source_entries('receiving', $receivingId, $entries)) {
+                $this->db->transRollback();
+                return -1;
+            }
+        }
+
         $this->db->transComplete();
 
         return $this->db->transStatus() ? $receivingId : -1;
@@ -243,6 +289,9 @@ class Receiving extends Model
                 $itemQuantity->changeQuantity($item['item_id'], $item['item_location'], $item['quantity_purchased'] * (-$item['receiving_quantity']));
             }
         }
+
+        // Remove any automatically generated supplier ledger entries with the source document.
+        model(Account_ledger::class)->delete_source_entries('receiving', $receivingId);
 
         // Delete all items
         $builder = $this->db->table('receivings_items');
@@ -310,26 +359,34 @@ class Receiving extends Model
     public function get_cash_payments_total(array $inputs): float
     {
         $config = config(OSPOS::class)->settings;
-        $builder = $this->db->table('receivings_items');
-        $discountExpression = 'CASE WHEN receivings_items.discount_type = ' . PERCENT
-            . ' THEN (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity)'
-            . ' - (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity * receivings_items.discount / 100)'
-            . ' ELSE (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity)'
-            . ' - (CASE WHEN receivings_items.quantity_purchased < 0 THEN -receivings_items.discount ELSE receivings_items.discount END) END';
-
-        $builder->select('COALESCE(SUM(' . $discountExpression . '), 0) AS cash_total', false);
-        $builder->join('receivings', 'receivings.receiving_id = receivings_items.receiving_id', 'inner');
+        $builder = $this->db->table('receivings');
+        $builder->select(
+            'COALESCE(SUM(CASE WHEN receiving_totals.net_quantity < 0 '
+            . 'THEN -ABS(receivings.amount_tendered) ELSE ABS(receivings.amount_tendered) END), 0) AS cash_total',
+            false
+        );
+        $builder->join(
+            '(SELECT receiving_id, SUM(quantity_purchased * CASE WHEN receiving_quantity = 0 THEN 1 ELSE receiving_quantity END) AS net_quantity '
+            . 'FROM ' . $this->db->prefixTable('receivings_items') . ' GROUP BY receiving_id) AS receiving_totals',
+            'receiving_totals.receiving_id = receivings.receiving_id',
+            'inner',
+            false
+        );
         $builder->where('receivings.payment_type', lang('Sales.cash'));
 
         if (empty($config['date_or_time_format'])) {
             $builder->where(
                 'DATE(receivings.receiving_time) BETWEEN ' . $this->db->escape($inputs['start_date'])
-                    . ' AND ' . $this->db->escape($inputs['end_date'])
+                . ' AND ' . $this->db->escape($inputs['end_date']),
+                null,
+                false
             );
         } else {
             $builder->where(
                 'receivings.receiving_time BETWEEN ' . $this->db->escape(rawurldecode($inputs['start_date']))
-                    . ' AND ' . $this->db->escape(rawurldecode($inputs['end_date']))
+                . ' AND ' . $this->db->escape(rawurldecode($inputs['end_date'])),
+                null,
+                false
             );
         }
 
