@@ -12,7 +12,7 @@ class Account_ledger extends Model
     protected $useSoftDeletes = false;
     protected $allowedFields = [
         'person_id', 'party_type', 'transaction_date', 'entry_type',
-        'amount', 'reference', 'description', 'employee_id', 'created_at'
+        'amount', 'reference', 'description', 'employee_id', 'created_at', 'source_type', 'source_id', 'source_key'
     ];
 
     public function get_parties(string $type): array
