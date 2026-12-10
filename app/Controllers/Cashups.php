@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\TransferObjects\Cashups\CashupAmounts;
 use App\Models\Cashup;
 use App\Models\Expense;
+use App\Models\Receiving;
 use App\Models\Reports\Summary_payments;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\OSPOS;
@@ -14,6 +15,7 @@ class Cashups extends Secure_Controller
 {
     private Cashup $cashup;
     private Expense $expense;
+    private Receiving $receiving;
     private Summary_payments $summary_payments;
     private array $config;
 
@@ -23,6 +25,7 @@ class Cashups extends Secure_Controller
 
         $this->cashup = model(Cashup::class);
         $this->expense = model(Expense::class);
+        $this->receiving = model(Receiving::class);
         $this->summary_payments = model(Summary_payments::class);
         $this->config = config(OSPOS::class)->settings;
     }
@@ -172,6 +175,7 @@ class Cashups extends Secure_Controller
         $this->applyPaymentTotals($cashUpsInfo, $reportsData);
 
         $this->subtractCashExpenses($cashUpsInfo, $inputs);
+        $this->subtractCashReceivings($cashUpsInfo, $inputs);
 
         $cashUpsInfo->closed_amount_total = $this->calculateTotal(new CashupAmounts(
             $cashUpsInfo->open_amount_cash,
@@ -262,6 +266,18 @@ class Cashups extends Secure_Controller
         foreach ($payments as $row) {
             $cashUpsInfo->closed_amount_cash -= $row['amount'];
         }
+    }
+
+    /**
+     * Subtract cash purchases and add cash purchase returns to the expected drawer balance.
+     *
+     * @param object $cashUpsInfo
+     * @param array $inputs
+     * @return void
+     */
+    private function subtractCashReceivings(object $cashUpsInfo, array $inputs): void
+    {
+        $cashUpsInfo->closed_amount_cash -= $this->receiving->get_cash_payments_total($inputs);
     }
 
     /**

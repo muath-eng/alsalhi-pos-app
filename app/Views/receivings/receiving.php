@@ -88,7 +88,8 @@ if (isset($success)) {
             </li>
 
             <li class="pull-left">
-                <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => '1']) ?>
+                <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => '1', 'aria-describedby' => 'receiving_item_shortcut_hint']) ?>
+                    <small id="receiving_item_shortcut_hint" class="help-block supermarket-item-search-shortcut">F2 للعودة إلى حقل الصنف ومسح الباركود.</small>
             </li>
 
             <li class="pull-right">
@@ -194,7 +195,7 @@ if (isset($success)) {
                             <?= form_hidden('discount', (string)$item['discount']) ?>
                         <?php } ?>
                         <td>
-                            <?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['discount']) ?>
+                            <?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - ($item['quantity'] < 0 ? -$item['discount'] : $item['discount'])) ?>
                         </td>
                         <td>
                             <a href="javascript:$('#<?= esc("cart_$line", 'js') ?>').submit();" title=<?= lang(ucfirst($controller_name) . '.update') ?>>
@@ -292,8 +293,11 @@ if (isset($success)) {
                     'name'  => 'supplier',
                     'id'    => 'supplier',
                     'class' => 'form-control input-sm',
-                    'value' => lang(ucfirst($controller_name) . '.start_typing_supplier_name')
+                    'value' => lang(ucfirst($controller_name) . '.start_typing_supplier_name'),
+                    'autocomplete' => 'off',
+                    'aria-describedby' => 'supplier_shortcut_hint'
                 ]) ?>
+                <small id="supplier_shortcut_hint" class="help-block">اضغط F4 أو Alt + السهم للأسفل لعرض قائمة الموردين، أو اضغط على الحقل لعرضها.</small>
 
                 <button id="new_supplier_button" class="btn btn-info btn-sm modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "suppliers/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new_supplier') ?>">
                     <span class="glyphicon glyphicon-user">&nbsp;</span><?= lang(ucfirst($controller_name) . '.new_supplier') ?>
@@ -432,6 +436,20 @@ if (isset($success)) {
 
 <script type="text/javascript">
     $(document).ready(function() {
+        // F2 returns focus to the item/ barcode field for faster cashier workflows.
+        $(document).on('keydown', function(event) {
+            if (event.key !== 'F2') {
+                return;
+            }
+
+            const target = event.target;
+            if (target && $(target).is('input, textarea, select') && target.id !== 'item') {
+                return;
+            }
+
+            event.preventDefault();
+            $('#item').val('').trigger('focus');
+        });
         $("#item").autocomplete({
             source: '<?= esc("$controller_name/stockItemSearch") ?>',
             minChars: 0,
@@ -481,11 +499,28 @@ if (isset($success)) {
 
         $("#supplier").autocomplete({
             source: '<?= "suppliers/suggest" ?>',
+            minLength: 0,
             minChars: 0,
             delay: 10,
             select: function(a, ui) {
                 $(this).val(ui.item.value);
                 $("#select_supplier_form").submit();
+            }
+        });
+
+        // Open the supplier list on focus/click, including when the field is empty.
+        $("#supplier").on("focus", function() {
+            if ($(this).val() === "<?= esc(lang(ucfirst($controller_name) . '.start_typing_supplier_name'), 'js') ?>") {
+                $(this).val("");
+            }
+            $(this).autocomplete("search", "");
+        });
+
+        // F4 or Alt+Down opens the supplier picker; use arrows + Enter to choose.
+        $("#supplier").on("keydown", function(event) {
+            if (event.key === "F4" || (event.altKey && (event.key === "ArrowDown" || event.keyCode === 40))) {
+                event.preventDefault();
+                $(this).autocomplete("search", "");
             }
         });
 
