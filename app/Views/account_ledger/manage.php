@@ -67,9 +67,9 @@ $balanceLabel = $type === 'supplier' ? ($balance >= 0 ? 'مستحق للمورد
                                 <td><?= esc($entry['transaction_date']) ?></td>
                                 <td><?= esc($entry['description'] ?? '') ?></td>
                                 <td><?= esc($entry['reference'] ?? '') ?></td>
-                                <td><?= $entry['entry_type'] === 'debit' ? to_currency($entry['amount']) : '' ?></td>
-                                <td><?= $entry['entry_type'] === 'credit' ? to_currency($entry['amount']) : '' ?></td>
-                                <td><?= to_currency(abs($entry['running_balance'])) ?> <?= $entry['running_balance'] < 0 ? '(دائن)' : '(مدين)' ?></td>
+                                <td><?= in_array($entry['entry_type'], ['debit', 'opening_debit'], true) ? to_currency($entry['amount']) : '' ?></td>
+                                <td><?= in_array($entry['entry_type'], ['credit', 'opening_credit'], true) ? to_currency($entry['amount']) : '' ?></td>
+                                <td><?= to_currency(abs($entry['running_balance'])) ?> <?= ($type === 'supplier' ? ($entry['running_balance'] >= 0 ? '(دائن)' : '(مدين)') : ($entry['running_balance'] < 0 ? '(دائن)' : '(مدين)')) ?></td>
                                 <td><?= esc($entry['entered_by'] ?? '') ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -90,6 +90,8 @@ $balanceLabel = $type === 'supplier' ? ($balance >= 0 ? 'مستحق للمورد
                     <div class="col-md-3 form-group">
                         <label>نوع الحركة</label>
                         <select class="form-control" name="entry_type" required>
+                            <option value="opening_debit">رصيد افتتاحي مدين</option>
+                            <option value="opening_credit">رصيد افتتاحي دائن</option>
                             <option value="debit">مدين (إضافة مبلغ على الحساب)</option>
                             <option value="credit">دائن (سداد أو تخفيض الرصيد)</option>
                         </select>
