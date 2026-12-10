@@ -88,7 +88,8 @@ if (isset($success)) {
             </li>
 
             <li class="pull-left">
-                <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => '1']) ?>
+                <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => '1', 'aria-describedby' => 'receiving_item_shortcut_hint']) ?>
+                    <small id="receiving_item_shortcut_hint" class="help-block supermarket-item-search-shortcut">F2 للعودة إلى حقل الصنف ومسح الباركود.</small>
             </li>
 
             <li class="pull-right">
@@ -435,6 +436,20 @@ if (isset($success)) {
 
 <script type="text/javascript">
     $(document).ready(function() {
+        // F2 returns focus to the item/ barcode field for faster cashier workflows.
+        $(document).on('keydown', function(event) {
+            if (event.key !== 'F2') {
+                return;
+            }
+
+            const target = event.target;
+            if (target && $(target).is('input, textarea, select') && target.id !== 'item') {
+                return;
+            }
+
+            event.preventDefault();
+            $('#item').val('').trigger('focus');
+        });
         $("#item").autocomplete({
             source: '<?= esc("$controller_name/stockItemSearch") ?>',
             minChars: 0,
