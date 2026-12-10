@@ -1,9 +1,9 @@
 <?php
 
-namespace App\\Controllers;
+namespace App\Controllers;
 
-use App\\Models\\Supplier;
-use CodeIgniter\\HTTP\\ResponseInterface;
+use App\Models\Supplier;
+use CodeIgniter\HTTP\ResponseInterface;
 
 class Suppliers extends Persons
 {
