@@ -70,10 +70,19 @@ class Account_ledger extends Model
             ->get()->getResultArray();
     }
 
+    public function has_opening_entry(string $type, int $personId): bool
+    {
+        return $this->db->table('account_ledger')
+            ->where('party_type', $type)
+            ->where('person_id', $personId)
+            ->whereIn('entry_type', ['opening_debit', 'opening_credit'])
+            ->countAllResults() > 0;
+    }
+
     public function get_balance(string $type, int $personId): float
     {
         $row = $this->db->table('account_ledger')
-            ->select("COALESCE(SUM(CASE WHEN entry_type = 'debit' THEN amount ELSE -amount END), 0) AS balance", false)
+            ->select("COALESCE(SUM(CASE WHEN entry_type IN ('debit', 'opening_debit') THEN amount ELSE -amount END), 0) AS balance", false)
             ->where('party_type', $type)
             ->where('person_id', $personId)
             ->get()->getRow();
