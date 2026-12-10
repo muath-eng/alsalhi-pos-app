@@ -100,7 +100,7 @@ class Receiving extends Model
     /**
      * @throws ReflectionException
      */
-    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, int $receivingId = NEW_ENTRY): int
+    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, float $amountTendered, float $totalAmount, int $receivingId = NEW_ENTRY): int
     {
         $attribute = model(Attribute::class);
         $inventory = model('Inventory');
@@ -117,6 +117,7 @@ class Receiving extends Model
             'supplier_id'    => $supplier->exists($supplier_id) ? $supplier_id : null,
             'employee_id'    => $employeeId,
             'payment_type'   => $payment_type,
+            'amount_tendered' => number_format(min(abs($totalAmount), max(0, abs($amountTendered))), 2, '.', ''),
             'comment'        => $comment,
             'reference'      => $reference
         ];
@@ -184,6 +185,51 @@ class Receiving extends Model
             $attribute->copy_attribute_links($item_data['item_id'], 'receiving_id', $receivingId);
         }
 
+        // Supplier account: invoice/return first, then the amount actually paid.
+        // A non-due payment method with an empty tendered field means paid in full,
+        // preserving the traditional OSPOS receiving workflow.
+        if ($supplier->exists($supplier_id)) {
+            $paidAmount = min(abs($totalAmount), max(0, abs($amountTendered)));
+            if ($paidAmount == 0 && $payment_type !== lang('Sales.due')) {
+                $paidAmount = abs($totalAmount);
+            }
+
+            $ledger = model(Account_ledger::class);
+            $isReturn = $totalAmount < 0;
+            $entries = [
+                [
+                    'source_key' => 'invoice',
+                    'person_id' => $supplier_id,
+                    'party_type' => 'supplier',
+                    'transaction_date' => date('Y-m-d'),
+                    'entry_type' => $isReturn ? 'debit' : 'credit',
+                    'amount' => abs($totalAmount),
+                    'reference' => $reference !== '' ? $reference : 'RECV ' . $receivingId,
+                    'description' => $isReturn ? 'مرتجع مشتريات RECV ' . $receivingId : 'فاتورة مشتريات RECV ' . $receivingId,
+                    'employee_id' => $employeeId
+                ]
+            ];
+
+            if ($paidAmount > 0) {
+                $entries[] = [
+                    'source_key' => 'payment',
+                    'person_id' => $supplier_id,
+                    'party_type' => 'supplier',
+                    'transaction_date' => date('Y-m-d'),
+                    'entry_type' => $isReturn ? 'credit' : 'debit',
+                    'amount' => $paidAmount,
+                    'reference' => $reference !== '' ? $reference : 'RECV ' . $receivingId,
+                    'description' => $isReturn ? 'استرداد نقدي/مدفوعات مرتجع RECV ' . $receivingId : 'سداد مشتريات RECV ' . $receivingId,
+                    'employee_id' => $employeeId
+                ];
+            }
+
+            if (!$ledger->replace_source_entries('receiving', $receivingId, $entries)) {
+                $this->db->transRollback();
+                return -1;
+            }
+        }
+
         $this->db->transComplete();
 
         return $this->db->transStatus() ? $receivingId : -1;
@@ -243,6 +289,9 @@ class Receiving extends Model
                 $itemQuantity->changeQuantity($item['item_id'], $item['item_location'], $item['quantity_purchased'] * (-$item['receiving_quantity']));
             }
         }
+
+        // Remove any automatically generated supplier ledger entries with the source document.
+        model(Account_ledger::class)->delete_source_entries('receiving', $receivingId);
 
         // Delete all items
         $builder = $this->db->table('receivings_items');
