@@ -292,8 +292,11 @@ if (isset($success)) {
                     'name'  => 'supplier',
                     'id'    => 'supplier',
                     'class' => 'form-control input-sm',
-                    'value' => lang(ucfirst($controller_name) . '.start_typing_supplier_name')
+                    'value' => lang(ucfirst($controller_name) . '.start_typing_supplier_name'),
+                    'autocomplete' => 'off',
+                    'aria-describedby' => 'supplier_shortcut_hint'
                 ]) ?>
+                <small id="supplier_shortcut_hint" class="help-block">اضغط F4 أو Alt + السهم للأسفل لعرض قائمة الموردين، أو اضغط على الحقل لعرضها.</small>
 
                 <button id="new_supplier_button" class="btn btn-info btn-sm modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "suppliers/view" ?>" title="<?= lang(ucfirst($controller_name) . '.new_supplier') ?>">
                     <span class="glyphicon glyphicon-user">&nbsp;</span><?= lang(ucfirst($controller_name) . '.new_supplier') ?>
@@ -486,6 +489,22 @@ if (isset($success)) {
             select: function(a, ui) {
                 $(this).val(ui.item.value);
                 $("#select_supplier_form").submit();
+            }
+        });
+
+        // Open the supplier list on focus/click, including when the field is empty.
+        $("#supplier").on("focus", function() {
+            if ($(this).val() === "<?= esc(lang(ucfirst($controller_name) . '.start_typing_supplier_name'), 'js') ?>") {
+                $(this).val("");
+            }
+            $(this).autocomplete("search", "");
+        });
+
+        // F4 or Alt+Down opens the supplier picker; use arrows + Enter to choose.
+        $("#supplier").on("keydown", function(event) {
+            if (event.key === "F4" || (event.altKey && (event.key === "ArrowDown" || event.keyCode === 40))) {
+                event.preventDefault();
+                $(this).autocomplete("search", "");
             }
         });
 
