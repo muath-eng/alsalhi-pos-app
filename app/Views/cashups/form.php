@@ -145,6 +145,15 @@
             </div>
         </div>
 
+        <?php if (isset($cash_ups_info->expected_amount_cash)) { ?>
+            <div class="form-group form-group-sm">
+                <?= form_label(lang('Cashups.cash_difference'), 'cash_difference_value', ['class' => 'control-label col-xs-3']) ?>
+                <div class="col-xs-4">
+                    <span id="cash_difference_value" class="form-control-static">0.00</span>
+                </div>
+            </div>
+        <?php } ?>
+
         <div class="form-group form-group-sm">
             <?= form_label(lang('Cashups.note'), 'note', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-6">
