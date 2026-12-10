@@ -502,6 +502,10 @@ class Sale extends Model
                 }
             }
 
+            if ($success) {
+                $this->sync_customer_ledger((int) $saleId);
+            }
+
             $this->db->transComplete();
             $success &= $this->db->transStatus();
         }
@@ -697,6 +701,8 @@ class Sale extends Model
             }
         }
 
+        $this->sync_customer_ledger($saleId);
+
         $this->db->transComplete();
 
         return $this->db->transStatus() ? $saleId : -1;
@@ -705,6 +711,98 @@ class Sale extends Model
     /**
      * Lock the sale until the current transaction ends.
      */
+
+    /**
+     * Rebuild the customer's ledger entries from the completed sale and its payments.
+     * This keeps edits and repeated saves idempotent.
+     */
+    private function sync_customer_ledger(int $saleId): void
+    {
+        $sale = $this->db->table('sales')->where('sale_id', $saleId)->get()->getRowArray();
+        $ledger = model(Account_ledger::class);
+
+        if (!$sale || (int) $sale['sale_status'] !== COMPLETED || empty($sale['customer_id'])) {
+            $ledger->delete_source_entries('sale', $saleId);
+            return;
+        }
+
+        $decimals = totals_decimals();
+        $priceExpression = 'CASE WHEN discount_type = ' . PERCENT
+            . " THEN quantity_purchased * item_unit_price - ROUND(quantity_purchased * item_unit_price * discount / 100, $decimals) "
+            . 'ELSE quantity_purchased * (item_unit_price - discount) END';
+        $items = $this->db->table('sales_items')
+            ->select('COALESCE(SUM(' . $priceExpression . '), 0) AS subtotal', false)
+            ->where('sale_id', $saleId)->get()->getRowArray();
+        $taxes = $this->db->table('sales_items_taxes')
+            ->select('COALESCE(SUM(sales_tax), 0) AS total_tax', false)
+            ->where('sale_id', $saleId)->get()->getRowArray();
+        $payments = $this->db->table('sales_payments')
+            ->select('COALESCE(SUM(payment_amount), 0) AS paid, COALESCE(SUM(cash_refund), 0) AS refunded', false)
+            ->where('sale_id', $saleId)->get()->getRowArray();
+
+        $config = config(OSPOS::class)->settings;
+        $cashAdjustments = $this->db->table('sales_payments')
+            ->select('COALESCE(SUM(CASE WHEN cash_adjustment = 1 THEN payment_amount ELSE 0 END), 0) AS amount', false)
+            ->where('sale_id', $saleId)->get()->getRowArray();
+
+        $total = (float) ($items['subtotal'] ?? 0);
+        if (empty($config['tax_included'])) {
+            $total += (float) ($taxes['total_tax'] ?? 0);
+        }
+        $total += (float) ($cashAdjustments['amount'] ?? 0);
+
+        $isReturn = $total < 0;
+        $date = date('Y-m-d', strtotime($sale['sale_time']));
+        $employeeId = (int) $sale['employee_id'];
+        $customerId = (int) $sale['customer_id'];
+        $reference = !empty($sale['invoice_number']) ? $sale['invoice_number'] : 'POS ' . $saleId;
+        $entries = [];
+
+        if (abs($total) > 0.00001) {
+            $entries[] = [
+                'source_key' => 'invoice',
+                'person_id' => $customerId,
+                'party_type' => 'customer',
+                'transaction_date' => $date,
+                'entry_type' => $isReturn ? 'credit' : 'debit',
+                'amount' => abs($total),
+                'reference' => $reference,
+                'description' => $isReturn ? 'مرتجع بيع ' . $reference : 'فاتورة بيع ' . $reference,
+                'employee_id' => $employeeId
+            ];
+        }
+
+        $paid = (float) ($payments['paid'] ?? 0);
+        $refunded = (float) ($payments['refunded'] ?? 0);
+        if (!$isReturn && $paid > 0) {
+            $entries[] = [
+                'source_key' => 'payment',
+                'person_id' => $customerId,
+                'party_type' => 'customer',
+                'transaction_date' => $date,
+                'entry_type' => 'credit',
+                'amount' => max(0, $paid - $refunded),
+                'reference' => $reference,
+                'description' => 'تحصيل دفعة فاتورة ' . $reference,
+                'employee_id' => $employeeId
+            ];
+        } elseif ($isReturn && $refunded > 0) {
+            $entries[] = [
+                'source_key' => 'payment',
+                'person_id' => $customerId,
+                'party_type' => 'customer',
+                'transaction_date' => $date,
+                'entry_type' => 'debit',
+                'amount' => $refunded,
+                'reference' => $reference,
+                'description' => 'رد مبلغ مرتجع بيع ' . $reference,
+                'employee_id' => $employeeId
+            ];
+        }
+
+        $ledger->replace_source_entries('sale', $saleId, $entries);
+    }
+
     private function lockSuspendedSale(int $saleId): bool
     {
         $query = $this->db->query(
@@ -886,6 +984,7 @@ class Sale extends Model
         }
 
         $this->update_sale_status($saleId, CANCELED);
+        model(Account_ledger::class)->delete_source_entries('sale', (int) $saleId);
 
         // Execute transaction
         $this->db->transComplete();
