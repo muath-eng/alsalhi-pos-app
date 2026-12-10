@@ -36,8 +36,7 @@ class Migration_Add_Receiving_Payments_And_Ledger_Sources extends Migration
             'source_id' => ['type' => 'INT', 'constraint' => 10, 'unsigned' => true, 'null' => true],
             'source_key' => ['type' => 'VARCHAR', 'constraint' => 120, 'null' => true]
         ]);
-        $this->forge->addKey('source_key', false, true);
-        $this->forge->processIndexes('account_ledger');
+        $db->query('CREATE UNIQUE INDEX ' . $db->prefixTable('account_ledger') . '_source_key_unique ON ' . $db->prefixTable('account_ledger') . ' (source_key)');
     }
 
     public function down(): void
