@@ -300,6 +300,43 @@ class Receiving extends Model
     }
 
     /**
+     * Returns the signed total of cash-paid receiving transactions in a date range.
+     * Purchase returns are stored with negative quantities and therefore increase
+     * the cash balance when the caller subtracts this total.
+     *
+     * @param array $inputs
+     * @return float
+     */
+    public function get_cash_payments_total(array $inputs): float
+    {
+        $config = config(OSPOS::class)->settings;
+        $builder = $this->db->table('receivings_items');
+        $discountExpression = 'CASE WHEN receivings_items.discount_type = ' . PERCENT
+            . ' THEN (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity)'
+            . ' - (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity * receivings_items.discount / 100)'
+            . ' ELSE (receivings_items.item_unit_price * receivings_items.quantity_purchased * receivings_items.receiving_quantity)'
+            . ' - receivings_items.discount END';
+
+        $builder->select('COALESCE(SUM(' . $discountExpression . '), 0) AS cash_total', false);
+        $builder->join('receivings', 'receivings.receiving_id = receivings_items.receiving_id', 'inner');
+        $builder->where('receivings.payment_type', lang('Sales.cash'));
+
+        if (empty($config['date_or_time_format'])) {
+            $builder->where(
+                'DATE(receivings.receiving_time) BETWEEN ' . $this->db->escape($inputs['start_date'])
+                    . ' AND ' . $this->db->escape($inputs['end_date'])
+            );
+        } else {
+            $builder->where(
+                'receivings.receiving_time BETWEEN ' . $this->db->escape(rawurldecode($inputs['start_date']))
+                    . ' AND ' . $this->db->escape(rawurldecode($inputs['end_date']))
+            );
+        }
+
+        return (float) $builder->get()->getRow()->cash_total;
+    }
+
+    /**
      * Create a temp table that allows us to do easy report/receiving queries
      */
     public function create_temp_table(array $inputs): void
