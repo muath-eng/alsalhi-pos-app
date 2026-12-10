@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'account_ledger'              => 'Account Ledgers',
+    'account_ledger_desc'         => 'Manage customer, supplier and employee account statements.',
     'admin_cashups'              => '',
     'admin_cashups_desc'         => '',
     'attributes'                 => 'Attributes',
