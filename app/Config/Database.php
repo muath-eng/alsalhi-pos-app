@@ -132,6 +132,28 @@ class Database extends Config
                 break;
         }
 
+        // Support managed hosting providers that expose MySQL as DATABASE_URL.
+        // Explicit MYSQL_* variables below still take precedence when supplied.
+        $databaseUrl = getenv('DATABASE_URL');
+        if (is_string($databaseUrl) && $databaseUrl !== '') {
+            $databaseParts = parse_url($databaseUrl);
+            if (is_array($databaseParts) && isset($databaseParts['host'], $databaseParts['path'])) {
+                $databaseName = ltrim($databaseParts['path'], '/');
+                $databaseUser = isset($databaseParts['user']) ? rawurldecode($databaseParts['user']) : '';
+                $databasePassword = isset($databaseParts['pass']) ? rawurldecode($databaseParts['pass']) : '';
+                $databasePort = $databaseParts['port'] ?? 3306;
+
+                foreach ([&$this->development, &$this->tests, &$this->default] as &$config) {
+                    $config['hostname'] = $databaseParts['host'];
+                    $config['username'] = $databaseUser;
+                    $config['password'] = $databasePassword;
+                    $config['database'] = $databaseName;
+                    $config['port'] = $databasePort;
+                }
+                unset($config);
+            }
+        }
+
         foreach ([&$this->development, &$this->tests, &$this->default] as &$config) {
             $config['hostname'] = !getenv('MYSQL_HOST_NAME') ? $config['hostname'] : getenv('MYSQL_HOST_NAME');
             $config['username'] = !getenv('MYSQL_USERNAME') ? $config['username'] : getenv('MYSQL_USERNAME');
