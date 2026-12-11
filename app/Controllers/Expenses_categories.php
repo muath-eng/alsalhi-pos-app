@@ -67,6 +67,7 @@ class Expenses_categories extends Secure_Controller
     public function getView(int $expenseCategoryId = NEW_ENTRY): string
     {
         $data['category_info'] = $this->expense_category->get_info($expenseCategoryId);
+        $data['parent_categories'] = $this->expense_category->get_parent_options($expenseCategoryId);
 
         return view("expenses_categories/form", $data);
     }
@@ -79,7 +80,8 @@ class Expenses_categories extends Secure_Controller
     {
         $expenseCategoryData = [
             'category_name'        => $this->request->getPost('category_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-            'category_description' => $this->request->getPost('category_description', FILTER_SANITIZE_FULL_SPECIAL_CHARS)
+            'category_description' => $this->request->getPost('category_description', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+            'parent_id' => (int) $this->request->getPost('parent_id') > 0 ? (int) $this->request->getPost('parent_id') : null
         ];
 
         if ($this->expense_category->save_value($expenseCategoryData, $expenseCategoryId)) {
