@@ -734,6 +734,7 @@ function expense_category_headers(): array
     return [
         ['expense_category_id'  => lang('Expenses_categories.category_id')],
         ['category_name'        => lang('Expenses_categories.name')],
+        ['parent_category_name' => lang('Expenses_categories.parent_category')],
         ['category_description' => lang('Expenses_categories.description')]
     ];
 }
@@ -756,6 +757,7 @@ function get_expense_category_data_row(object $expense_category): array
     return [
         'expense_category_id'  => $expense_category->expense_category_id,
         'category_name'        => $expense_category->category_name,
+        'parent_category_name' => $expense_category->parent_category_name ?? '',
         'category_description' => $expense_category->category_description,
         'edit'                 => anchor(
             "$controller/view/$expense_category->expense_category_id",
