@@ -39,7 +39,7 @@ class Expense_category extends Model
     public function get_total_rows(): int
     {
         $builder = $this->db->table('expense_categories');
-        $builder->where('deleted', 0);
+        $builder->where('expense_categories.deleted', 0);
 
         return $builder->countAllResults();
     }
