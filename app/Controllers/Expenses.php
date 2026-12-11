@@ -111,11 +111,7 @@ class Expenses extends Secure_Controller
         }
         $data['can_assign_employee'] = $can_assign_employee;
 
-        $expense_categories = [];
-        foreach ($this->expense_category->get_all(0, 0, true)->getResultArray() as $row) {
-            $expense_categories[$row['expense_category_id']] = $row['category_name'];
-        }
-        $data['expense_categories'] = $expense_categories;
+        $data['expense_categories'] = $this->expense_category->get_expense_options();
 
         if ($expense_id == NEW_ENTRY) {
             $data['expenses_info']->date = date('Y-m-d H:i:s');
