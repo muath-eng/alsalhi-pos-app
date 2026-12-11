@@ -115,7 +115,7 @@ class Expense_category extends Model
         return $options;
     }
 
-    public function get_expense_options(): array
+    public function get_expense_options(?int $currentCategoryId = null): array
     {
         $categories = $this->get_all(0, 0, true)->getResult();
         $byId = [];
@@ -130,7 +130,7 @@ class Expense_category extends Model
 
         $options = [];
         foreach ($categories as $category) {
-            if (isset($parentIds[(int) $category->expense_category_id])) {
+            if (isset($parentIds[(int) $category->expense_category_id]) && (int) $category->expense_category_id !== $currentCategoryId) {
                 continue;
             }
 
