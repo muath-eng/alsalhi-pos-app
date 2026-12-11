@@ -28,8 +28,8 @@ class Summary_expenses_categories extends Summary_report
         $config = config(OSPOS::class)->settings;
 
         $builder = $this->db->table('expenses AS expenses');
-        $categoryLabel = "CASE WHEN parent_categories.category_name IS NULL THEN expense_categories.category_name ELSE CONCAT(parent_categories.category_name, ' / ', expense_categories.category_name) END";
-        $builder->select($categoryLabel . ' AS category_name, COUNT(expenses.expense_id) AS count, SUM(expenses.amount) AS total_amount, SUM(expenses.tax_amount) AS total_tax_amount', false);
+        $mainCategory = 'COALESCE(parent_categories.category_name, expense_categories.category_name)';
+        $builder->select($mainCategory . ' AS main_category_name, expense_categories.category_name AS subcategory_name, COUNT(expenses.expense_id) AS count, SUM(expenses.amount) AS total_amount, SUM(expenses.tax_amount) AS total_tax_amount', false);
         $builder->join('expense_categories AS expense_categories', 'expense_categories.expense_category_id = expenses.expense_category_id', 'LEFT');
         $builder->join('expense_categories AS parent_categories', 'parent_categories.expense_category_id = expense_categories.parent_id', 'LEFT');
 
@@ -41,10 +41,29 @@ class Summary_expenses_categories extends Summary_report
 
         $builder->where('expenses.deleted', 0);
 
-        $builder->groupBy($categoryLabel, false);
-        $builder->orderBy($categoryLabel, 'ASC', false);
+        $builder->groupBy('main_category_name, subcategory_name WITH ROLLUP', false);
+        $builder->orderBy('main_category_name, subcategory_name', 'ASC', false);
 
-        return $builder->get()->getResultArray();
+        $rows = $builder->get()->getResultArray();
+        $reportRows = [];
+
+        foreach ($rows as $row) {
+            if ($row['main_category_name'] === null) {
+                continue;
+            }
+
+            if ($row['subcategory_name'] === null) {
+                $row['category_name'] = $row['main_category_name'] . ' — ' . lang('Expenses_categories.category_total');
+            } elseif ($row['subcategory_name'] === $row['main_category_name']) {
+                $row['category_name'] = $row['main_category_name'];
+            } else {
+                $row['category_name'] = $row['main_category_name'] . ' / ' . $row['subcategory_name'];
+            }
+
+            $reportRows[] = $row;
+        }
+
+        return $reportRows;
     }
 
     /**
