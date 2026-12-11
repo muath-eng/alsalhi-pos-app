@@ -11,7 +11,7 @@ class Migration_Add_Expense_Category_Hierarchy extends Migration
         $this->forge->addColumn('expense_categories', [
             'parent_id' => ['type' => 'INT', 'constraint' => 10, 'unsigned' => true, 'null' => true, 'after' => 'category_description']
         ]);
-        $this->forge->addKey('parent_id');
+        $this->db->query('CREATE INDEX ' . $this->db->prefixTable('expense_categories') . '_parent_id_index ON ' . $this->db->prefixTable('expense_categories') . ' (parent_id)');
     }
 
     public function down(): void
