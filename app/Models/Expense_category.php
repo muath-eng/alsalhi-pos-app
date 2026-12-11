@@ -18,6 +18,7 @@ class Expense_category extends Model
     protected $allowedFields = [
         'category_name',
         'category_description',
+        'parent_id',
         'deleted'
     ];
 
@@ -79,6 +80,7 @@ class Expense_category extends Model
             $builder->where('deleted', 0);
         }
 
+        $builder->orderBy('parent_id', 'asc');
         $builder->orderBy('category_name', 'asc');
 
         if ($rows > 0) {
@@ -100,11 +102,62 @@ class Expense_category extends Model
         return $builder->get();
     }
 
+    public function get_parent_options(int $excludeId = 0): array
+    {
+        $options = ['' => lang('Expenses_categories.main_category')];
+
+        foreach ($this->get_all(0, 0, true)->getResult() as $category) {
+            if ((int) ($category->parent_id ?? 0) === 0 && (int) $category->expense_category_id !== $excludeId) {
+                $options[$category->expense_category_id] = $category->category_name;
+            }
+        }
+
+        return $options;
+    }
+
+    public function get_expense_options(): array
+    {
+        $categories = $this->get_all(0, 0, true)->getResult();
+        $byId = [];
+        $parentIds = [];
+
+        foreach ($categories as $category) {
+            $byId[$category->expense_category_id] = $category;
+            if (!empty($category->parent_id)) {
+                $parentIds[(int) $category->parent_id] = true;
+            }
+        }
+
+        $options = [];
+        foreach ($categories as $category) {
+            if (isset($parentIds[(int) $category->expense_category_id])) {
+                continue;
+            }
+
+            $parentName = !empty($category->parent_id)
+                ? ($byId[$category->parent_id]->category_name ?? '')
+                : '';
+            $options[$category->expense_category_id] = $parentName !== ''
+                ? $parentName . ' / ' . $category->category_name
+                : $category->category_name;
+        }
+
+        return $options;
+    }
+
     /**
      * Inserts or updates an expense_category
      */
     public function save_value(array &$expense_category_data, int $expense_category_id = NEW_ENTRY): bool
     {
+        $parentId = $expense_category_data['parent_id'] ?? null;
+        if ($parentId !== null) {
+            $parent = $this->get_info((int) $parentId);
+            if (empty($parent->expense_category_id) || !empty($parent->parent_id) || (int) $parent->expense_category_id === $expense_category_id) {
+                return false;
+            }
+        }
+
         $builder = $this->db->table('expense_categories');
 
         if ($expense_category_id == NEW_ENTRY || !$this->exists($expense_category_id)) {
@@ -127,6 +180,15 @@ class Expense_category extends Model
      */
     public function delete_list(array $expense_category_ids): bool
     {
+        $children = $this->db->table('expense_categories')
+            ->whereIn('parent_id', $expense_category_ids)
+            ->where('deleted', 0)
+            ->countAllResults();
+
+        if ($children > 0) {
+            return false;
+        }
+
         $builder = $this->db->table('expense_categories');
         $builder->whereIn('expense_category_id', $expense_category_ids);
 
@@ -154,15 +216,18 @@ class Expense_category extends Model
         if ($count_only == null) $count_only = false;
 
         $builder = $this->db->table('expense_categories AS expense_categories');
+        $builder->join('expense_categories AS parent_categories', 'parent_categories.expense_category_id = expense_categories.parent_id', 'LEFT');
 
-        // get_found_rows case
         if ($count_only) {
             $builder->select('COUNT(expense_categories.expense_category_id) as count');
+        } else {
+            $builder->select('expense_categories.*, parent_categories.category_name AS parent_category_name');
         }
 
         $builder->groupStart();
-        $builder->like('category_name', $search);
-        $builder->orLike('category_description', $search);
+        $builder->like('expense_categories.category_name', $search);
+        $builder->orLike('expense_categories.category_description', $search);
+        $builder->orLike('parent_categories.category_name', $search);
         $builder->groupEnd();
         $builder->where('deleted', 0);
 
@@ -171,7 +236,13 @@ class Expense_category extends Model
             return $builder->get()->getRow()->count;
         }
 
-        $builder->orderBy($sort, $order);
+        $sortColumn = match ($sort) {
+            'category_name' => 'expense_categories.category_name',
+            'category_description' => 'expense_categories.category_description',
+            'parent_category_name' => 'parent_categories.category_name',
+            default => 'expense_categories.expense_category_id'
+        };
+        $builder->orderBy($sortColumn, $order);
 
         if ($rows > 0) {
             $builder->limit($rows, $limit_from);
