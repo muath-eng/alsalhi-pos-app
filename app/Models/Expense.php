@@ -125,12 +125,13 @@ class Expense extends Model
                 MAX(expenses.description) AS description,
                 MAX(employees.first_name) AS first_name,
                 MAX(employees.last_name) AS last_name,
-                MAX(expense_categories.category_name) AS category_name
+                MAX(CASE WHEN parent_categories.category_name IS NULL THEN expense_categories.category_name ELSE CONCAT(parent_categories.category_name, ' / ', expense_categories.category_name) END) AS category_name
             ');
         }
 
         $builder->join('people AS employees', 'employees.person_id = expenses.employee_id', 'LEFT');
         $builder->join('expense_categories AS expense_categories', 'expense_categories.expense_category_id = expenses.expense_category_id', 'LEFT');
+        $builder->join('expense_categories AS parent_categories', 'parent_categories.expense_category_id = expense_categories.parent_id', 'LEFT');
         $builder->join('suppliers AS suppliers', 'suppliers.person_id = expenses.supplier_id', 'LEFT');
 
         $builder->groupStart();

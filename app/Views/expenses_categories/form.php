@@ -24,6 +24,13 @@
         </div>
 
         <div class="form-group form-group-sm">
+            <?= form_label(lang('Expenses_categories.parent_category'), 'parent_id', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-8">
+                <?= form_dropdown('parent_id', $parent_categories, $category_info->parent_id ?? '', ['class' => 'form-control input-sm', 'id' => 'parent_id']) ?>
+            </div>
+        </div>
+
+        <div class="form-group form-group-sm">
             <?= form_label(lang('Expenses_categories.description'), 'category_description', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
                 <?= form_textarea([
