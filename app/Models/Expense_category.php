@@ -229,7 +229,7 @@ class Expense_category extends Model
         $builder->orLike('expense_categories.category_description', $search);
         $builder->orLike('parent_categories.category_name', $search);
         $builder->groupEnd();
-        $builder->where('deleted', 0);
+        $builder->where('expense_categories.deleted', 0);
 
         // get_found_rows case
         if ($count_only) {
