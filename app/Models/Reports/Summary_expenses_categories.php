@@ -28,8 +28,10 @@ class Summary_expenses_categories extends Summary_report
         $config = config(OSPOS::class)->settings;
 
         $builder = $this->db->table('expenses AS expenses');
-        $builder->select('expense_categories.category_name AS category_name, COUNT(expenses.expense_id) AS count, SUM(expenses.amount) AS total_amount, SUM(expenses.tax_amount) AS total_tax_amount');
+        $categoryLabel = "CASE WHEN parent_categories.category_name IS NULL THEN expense_categories.category_name ELSE CONCAT(parent_categories.category_name, ' / ', expense_categories.category_name) END";
+        $builder->select($categoryLabel . ' AS category_name, COUNT(expenses.expense_id) AS count, SUM(expenses.amount) AS total_amount, SUM(expenses.tax_amount) AS total_tax_amount', false);
         $builder->join('expense_categories AS expense_categories', 'expense_categories.expense_category_id = expenses.expense_category_id', 'LEFT');
+        $builder->join('expense_categories AS parent_categories', 'parent_categories.expense_category_id = expense_categories.parent_id', 'LEFT');
 
         if (empty($config['date_or_time_format'])) {
             $builder->where('DATE(expenses.date) BETWEEN ' . $this->db->escape($inputs['start_date']) . ' AND ' . $this->db->escape($inputs['end_date']));
@@ -39,8 +41,8 @@ class Summary_expenses_categories extends Summary_report
 
         $builder->where('expenses.deleted', 0);
 
-        $builder->groupBy('expense_categories.category_name');
-        $builder->orderBy('expense_categories.category_name');
+        $builder->groupBy($categoryLabel, false);
+        $builder->orderBy($categoryLabel, 'ASC', false);
 
         return $builder->get()->getResultArray();
     }
