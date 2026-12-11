@@ -13,6 +13,7 @@ return [
     'name'                              => 'اسم الفئة',
     'main_category'                     => 'تصنيف رئيسي (بدون تصنيف أب)',
     'parent_category'                   => 'التصنيف الرئيسي',
+    'category_total'                    => 'الإجمالي',
     'new'                               => 'نوع جديد',
     'no_expenses_categories_to_display' => 'لا يجد أنواع للعرض',
     'none_selected'                     => 'لم تختار أي نوع مصاريف',
