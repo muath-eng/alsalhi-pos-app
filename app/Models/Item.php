@@ -93,10 +93,6 @@ class Item extends Model
     {
         $config = config(OSPOS::class)->settings;
 
-        if ($config['allow_duplicate_barcodes']) {
-            return false;
-        }
-
         $builder = $this->db->table('items');
         $builder->where('item_number', $itemNumber);
         $builder->where('deleted !=', 1);
@@ -107,7 +103,15 @@ class Item extends Model
         if (ctype_digit($itemId) && !str_starts_with($itemId, '0')) {
             $builder->where('item_id !=', intval($itemId));
         }
-        return ($builder->get()->getNumRows()) >= 1;
+        $primaryExists = $builder->countAllResults() >= 1;
+
+        // Alternate package barcodes must never collide with a primary barcode,
+        // even when the store permits duplicate primary item numbers.
+        $packageExists = $this->db->table('item_barcodes')
+            ->where('barcode', $itemNumber)
+            ->countAllResults() >= 1;
+
+        return $packageExists || (!$config['allow_duplicate_barcodes'] && $primaryExists);
     }
 
     /**
