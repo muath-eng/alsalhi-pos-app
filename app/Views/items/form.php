@@ -47,6 +47,45 @@
         </div>
 
         <div class="form-group form-group-sm">
+            <?= form_label('باركود الكرتون (اختياري)', 'carton_barcode', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-8">
+                <?= form_input([
+                    'name' => 'carton_barcode',
+                    'id' => 'carton_barcode',
+                    'class' => 'form-control input-sm',
+                    'value' => $package_barcode['barcode'] ?? ''
+                ]) ?>
+            </div>
+        </div>
+
+        <div class="form-group form-group-sm">
+            <?= form_label('عدد الحبات داخل الكرتون', 'carton_quantity', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-4">
+                <?= form_input([
+                    'name' => 'carton_quantity',
+                    'id' => 'carton_quantity',
+                    'type' => 'number',
+                    'min' => 2,
+                    'step' => '0.001',
+                    'class' => 'form-control input-sm',
+                    'value' => $package_barcode['quantity_multiplier'] ?? 12
+                ]) ?>
+            </div>
+        </div>
+
+        <div class="form-group form-group-sm">
+            <?= form_label('سعر شراء الكرتون (اختياري)', 'carton_purchase_price', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-4">
+                <?= form_input([
+                    'name' => 'carton_purchase_price',
+                    'id' => 'carton_purchase_price',
+                    'class' => 'form-control input-sm',
+                    'value' => isset($package_barcode['purchase_price']) ? to_currency_no_money($package_barcode['purchase_price']) : ''
+                ]) ?>
+            </div>
+        </div>
+
+        <div class="form-group form-group-sm">
             <?= form_label(lang('Items.name'), 'name', ['class' => 'control-label col-xs-3 text-danger required']) ?>
             <div class="col-xs-8">
                 <?= form_input([
