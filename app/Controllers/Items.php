@@ -469,6 +469,7 @@ class Items extends Secure_Controller
         );
 
         $data['item_info'] = $item_info;
+        $data['package_barcode'] = $item_id === NEW_ENTRY ? null : $this->item->get_package_barcode_for_item((int) $item_id);
 
         $suppliers = ['' => lang('Items.none')];
 
@@ -887,6 +888,20 @@ class Items extends Secure_Controller
         $unitPrice = parse_decimals($this->request->getPost('unit_price'));
         $reorderLevel = parse_quantity($this->request->getPost('reorder_level'));
         $qtyPerPack = parse_quantity($this->request->getPost('qty_per_pack') ?? '');
+        $cartonBarcode = trim((string) ($this->request->getPost('carton_barcode') ?? ''));
+        $cartonQuantity = parse_quantity($this->request->getPost('carton_quantity') ?? '0');
+        $rawCartonPrice = trim((string) ($this->request->getPost('carton_purchase_price') ?? ''));
+        $cartonPurchasePrice = $rawCartonPrice === '' ? null : parse_decimals($rawCartonPrice);
+
+        if ($cartonBarcode !== '') {
+            if ($cartonQuantity === false || $cartonQuantity <= 1 || $cartonPurchasePrice === false || ($cartonPurchasePrice !== null && $cartonPurchasePrice < 0)
+                || $cartonBarcode === (string) ($this->request->getPost('item_number') ?? '')
+                || $this->item->package_barcode_exists($cartonBarcode, $itemId === NEW_ENTRY ? 0 : $itemId)) {
+                return $this->response->setJSON(['success' => false, 'message' => 'تحقق من باركود الكرتون وعدد الحبات وسعر الشراء، وتأكد أن الباركود غير مستخدم.']);
+            }
+        } else {
+            $cartonQuantity = 1;
+        }
 
         // Save item data
         $itemData = [
@@ -942,6 +957,13 @@ class Items extends Secure_Controller
                 $itemId = $itemData['item_id'];
                 $newItem = true;
             }
+
+            $success = $success && $this->item->save_package_barcode(
+                (int) $itemId,
+                $cartonBarcode,
+                (float) ($cartonQuantity ?: 1),
+                $cartonPurchasePrice
+            );
 
             $useDestinationBasedTax = (bool)$this->config['use_destination_based_tax'];
 

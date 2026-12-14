@@ -93,10 +93,6 @@ class Item extends Model
     {
         $config = config(OSPOS::class)->settings;
 
-        if ($config['allow_duplicate_barcodes']) {
-            return false;
-        }
-
         $builder = $this->db->table('items');
         $builder->where('item_number', $itemNumber);
         $builder->where('deleted !=', 1);
@@ -107,7 +103,15 @@ class Item extends Model
         if (ctype_digit($itemId) && !str_starts_with($itemId, '0')) {
             $builder->where('item_id !=', intval($itemId));
         }
-        return ($builder->get()->getNumRows()) >= 1;
+        $primaryExists = $builder->countAllResults() >= 1;
+
+        // Alternate package barcodes must never collide with a primary barcode,
+        // even when the store permits duplicate primary item numbers.
+        $packageExists = $this->db->table('item_barcodes')
+            ->where('barcode', $itemNumber)
+            ->countAllResults() >= 1;
+
+        return $packageExists || (!$config['allow_duplicate_barcodes'] && $primaryExists);
     }
 
     /**
@@ -632,6 +636,79 @@ class Item extends Model
         }
 
         return $empty_obj;
+    }
+
+    /** Retrieve the carton barcode assigned to an active item. */
+    public function get_package_barcode(string $barcode): ?array
+    {
+        $row = $this->db->table('item_barcodes')
+            ->select('item_barcodes.*, items.item_id')
+            ->join('items', 'items.item_id = item_barcodes.item_id')
+            ->where('item_barcodes.barcode', trim($barcode))
+            ->where('items.deleted', 0)
+            ->get()
+            ->getRowArray();
+
+        return $row ?: null;
+    }
+
+    /** Retrieve the optional carton barcode for an item form. */
+    public function get_package_barcode_for_item(int $itemId): ?array
+    {
+        $row = $this->db->table('item_barcodes')
+            ->where('item_id', $itemId)
+            ->where('unit_type', 'carton')
+            ->get()
+            ->getRowArray();
+
+        return $row ?: null;
+    }
+
+    /** Prevent a carton barcode from colliding with any primary or alternate barcode. */
+    public function package_barcode_exists(string $barcode, int $itemId = 0): bool
+    {
+        $barcode = trim($barcode);
+        if ($barcode === '') {
+            return false;
+        }
+
+        $primary = $this->db->table('items')
+            ->where('item_number', $barcode)
+            ->countAllResults();
+
+        $alternate = $this->db->table('item_barcodes')
+            ->where('barcode', $barcode)
+            ->where('item_id !=', $itemId)
+            ->countAllResults();
+
+        return $primary > 0 || $alternate > 0;
+    }
+
+    /** Save or remove the carton barcode for an item. Caller owns the transaction. */
+    public function save_package_barcode(int $itemId, string $barcode, float $multiplier, ?float $purchasePrice): bool
+    {
+        $builder = $this->db->table('item_barcodes');
+        $existing = $builder->where('item_id', $itemId)->where('unit_type', 'carton')->get()->getRowArray();
+
+        if ($barcode === '') {
+            return $existing
+                ? $this->db->table('item_barcodes')->where('item_id', $itemId)->where('unit_type', 'carton')->delete()
+                : true;
+        }
+
+        $data = [
+            'item_id' => $itemId,
+            'barcode' => $barcode,
+            'unit_type' => 'carton',
+            'quantity_multiplier' => $multiplier,
+            'purchase_price' => $purchasePrice
+        ];
+
+        if ($existing) {
+            return $this->db->table('item_barcodes')->where('item_id', $itemId)->where('unit_type', 'carton')->update($data);
+        }
+
+        return $this->db->table('item_barcodes')->insert($data);
     }
 
     /**
