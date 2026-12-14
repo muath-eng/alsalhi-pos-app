@@ -332,8 +332,10 @@ class Receiving_lib
             ];
         }
 
+        // The item's primary barcode represents one retail unit. A carton barcode
+        // supplies its own multiplier above, while the dropdown still offers xN.
         if (is_null($receivingQuantity)) {
-            $receivingQuantity = $itemInfo->receiving_quantity;
+            $receivingQuantity = 1;
         }
 
         $attributeLinks = $this->attribute->get_link_values((int) $itemId, 'receiving_id', $receivingId, Attribute::SHOW_IN_RECEIVINGS)->getRowObject();
