@@ -277,6 +277,14 @@ class Receiving_lib
     public function add_item(string $itemId, int $quantity = 1, ?int $itemLocation = null, float $discount = 0, int $discountType = 0, ?float $price = null, ?string $description = null, ?string $serialNumber = null, ?float $receivingQuantity = null, ?int $receivingId = null, bool $includeDeleted = false): bool
     {
         $config = config(OSPOS::class)->settings;
+        $packageBarcode = $this->item->get_package_barcode($itemId);
+        if ($packageBarcode !== null) {
+            $itemId = (string) $packageBarcode['item_id'];
+            $receivingQuantity = (float) $packageBarcode['quantity_multiplier'];
+            if ($price === null && $packageBarcode['purchase_price'] !== null) {
+                $price = (float) $packageBarcode['purchase_price'] / max(1, $receivingQuantity);
+            }
+        }
         $itemInfo = $this->item->get_info_by_id_or_number($itemId, $includeDeleted);
 
         if (empty($itemInfo)) {
@@ -295,7 +303,9 @@ class Receiving_lib
                 $maxKey = $item['line'];
             }
 
-            if ($item['item_id'] == $itemId && $item['item_location'] == $itemLocation) {
+            if ($item['item_id'] == $itemId && $item['item_location'] == $itemLocation
+                && (float) $item['receiving_quantity'] == (float) ($receivingQuantity ?? $itemInfo->receiving_quantity)
+                && (float) $item['price'] == (float) ($price ?? $itemInfo->cost_price)) {
                 $itemAlreadyInSale = true;
                 $updateKey = $item['line'];
             }
@@ -304,6 +314,9 @@ class Receiving_lib
         $insertKey = $maxKey + 1;
         $itemInfo = $this->item->getInfo((int) $itemId);
 
+        if ($packageBarcode !== null) {
+            $itemInfo->receiving_quantity = (float) $packageBarcode['quantity_multiplier'];
+        }
         $price = $price != null ? $price : $itemInfo->cost_price;
 
         if ($config['multi_pack_enabled']) {
