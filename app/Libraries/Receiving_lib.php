@@ -304,7 +304,7 @@ class Receiving_lib
             }
 
             if ($item['item_id'] == $itemId && $item['item_location'] == $itemLocation
-                && (float) $item['receiving_quantity'] == (float) ($receivingQuantity ?? $itemInfo->receiving_quantity)
+                && (float) $item['receiving_quantity'] == (float) ($receivingQuantity ?? 1)
                 && (float) $item['price'] == (float) ($price ?? $itemInfo->cost_price)) {
                 $itemAlreadyInSale = true;
                 $updateKey = $item['line'];
