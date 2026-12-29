@@ -24,6 +24,15 @@ class Login extends BaseController
     public function index(): string|RedirectResponse|ResponseInterface
     {
         $this->employee = model(Employee::class);
+        service('response')->noCache();
+        // The desktop launcher opens /, which dispatches to this method.
+        // Server-side logout also invalidates an Edge cookie retained on closing the window.
+        if ($this->request->getMethod() === 'GET' && !$this->request->isAJAX()
+            && $this->request->getHeaderLine('Sec-Fetch-Site') !== 'cross-site'
+            && $this->employee->is_logged_in()) {
+            $this->employee->logout();
+            return redirect()->to('login')->noCache();
+        }
         if (!$this->employee->is_logged_in()) {
             $migration = new MY_Migration(config('Migrations'));
             $config = config(OSPOS::class)->settings;

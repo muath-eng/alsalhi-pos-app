@@ -123,7 +123,11 @@ class Receiving extends Model
         ];
 
         // Run these queries as a transaction, we want to make sure we do all or nothing
-        $this->db->transStart();
+        if(!$this->db->transStart())return -1;
+        if(!\App\Libraries\RegisterGuard::consume()){
+            $this->db->transRollback();
+            return -1;
+        }
 
         $builder = $this->db->table('receivings');
         $builder->insert($receivings_data);
@@ -152,18 +156,25 @@ class Receiving extends Model
 
             $builder->insert($receivings_items_data);
 
-            $items_received = $item_data['receiving_quantity'] != 0 ? $item_data['quantity'] * $item_data['receiving_quantity'] : $item_data['quantity'];
+            $items_received = bcmul((string)$item_data['quantity'],(string)($item_data['receiving_quantity']?:1),3);
 
             // Update cost price, if changed AND is set in config as wanted
             if ($cur_item_info->cost_price != $item_data['price'] && $config['receiving_calculate_average_price']) {
-                $item->change_cost_price($item_data['item_id'], $items_received, $item_data['price'], $cur_item_info->cost_price);
+                $item->change_cost_price($item_data['item_id'],(float)$items_received,$item_data['price'],$cur_item_info->cost_price);
             }
 
             // Update stock quantity
+            $this->db->query('SELECT quantity FROM '.$this->db->prefixTable('item_quantities').' WHERE item_id=? AND location_id=? FOR UPDATE',[$item_data['item_id'],$item_data['item_location']]);
             $item_quantity_value = $itemQuantity->get_item_quantity($item_data['item_id'], $item_data['item_location']);
+            if($items_received<0){
+                $prev=\App\Libraries\StoreOps::one('SELECT SUM(t.quantity_purchased*COALESCE(NULLIF(t.receiving_quantity,0),1)) qty FROM @preceivings_items t JOIN @preceivings r ON t.receiving_id=r.receiving_id WHERE t.item_id=? AND t.item_location=? AND r.supplier_id <=> ? AND r.receiving_id<>?',[$item_data['item_id'],$item_data['item_location'],$receivings_data['supplier_id'],$receivingId]);
+                if(bccomp(bcadd($items_received,(string)$item_quantity_value->quantity,3),'0',3)<0 || bccomp(bcadd($items_received,(string)($prev['qty']??0),3),'0',3)<0){
+                    $this->db->transRollback();return -1;
+                }
+            }
             $itemQuantity->save_value(
                 [
-                    'quantity'    => $item_quantity_value->quantity + $items_received,
+                    'quantity'=>bcadd((string)$item_quantity_value->quantity,$items_received,3),
                     'item_id'     => $item_data['item_id'],
                     'location_id' => $item_data['item_location']
                 ],
@@ -230,9 +241,10 @@ class Receiving extends Model
             }
         }
 
-        $this->db->transComplete();
-
-        return $this->db->transStatus() ? $receivingId : -1;
+        try{
+            if($payment_type!==null)\App\Libraries\StoreOps::receive($receivingId,$employeeId,$items,(string)$totalAmount,$receivings_data['amount_tendered'],$payment_type,$supplier_id);
+        }catch(\Throwable $e){$this->db->transRollback();log_message('error','Stock receipt: '.$e->getMessage());return -1;}
+        return $this->db->transComplete() && $this->db->transStatus() ? $receivingId : -1;
     }
 
 
@@ -329,7 +341,7 @@ class Receiving extends Model
         $builder->where('receiving_id', $receivingId);
 
         $supplier = model(Supplier::class);
-        return $supplier->getInfo($builder->get()->getRow()->supplier_id);
+        return $supplier->getInfo((int)($builder->get()->getRow()->supplier_id??-1));
     }
 
     /**

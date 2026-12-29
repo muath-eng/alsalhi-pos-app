@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'amount_due'                   => '',
+    'amount_due'                   => 'المبلغ المستحق',
     'cancel_receiving'             => 'إلغاء',
     'cannot_be_deleted'            => 'لايمكن حذف الإستلام/الإستلامات.',
     'comments'                     => 'تعليقات',
@@ -9,9 +9,9 @@ return [
     'confirm_cancel_receiving'     => 'هل أنت متاكد أنك تريد إلغاء هذا الإستلام؟ سيتم حذف كل الأصناف.',
     'confirm_delete'               => 'هل أنت متاكد أنك تريد حذف هذا الإستلام؟ سيتم حذف كل الأصناف. لايمكن التراجع بعد الحذف.',
     'confirm_finish_receiving'     => 'هل أنت متاكد أنك تريد تنفيذ هذا الإستلام؟ لايمكن التراجع بعد الإرسال.',
-    'confirm_restore'              => '',
+    'confirm_restore'              => 'هل تريد استعادة عملية الاستلام؟',
     'cost'                         => 'التكلفة',
-    'daily'                        => '',
+    'daily'                        => 'يومي',
     'date'                         => 'تاريخ الإستلام',
     'date_required'                => 'يجب إدخال تاريخ صحيح.',
     'date_type'                    => 'التاريخ مطلوب.',
@@ -28,7 +28,7 @@ return [
     'item_name'                    => 'اسم الصنف',
     'mode'                         => 'وضع الإستلام',
     'new_supplier'                 => 'مورد جديد',
-    'not_authorized'               => '',
+    'not_authorized'               => 'ليست لديك صلاحية لهذا الإجراء',
     'one_or_multiple'              => 'إستلام/إستلامات',
     'print_after_sale'             => 'طباعة بعد الإستلام',
     'quantity'                     => 'الكمية.',

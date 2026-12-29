@@ -129,4 +129,58 @@ class Home extends Secure_Controller
             ]);
         }
     }
+
+    public function getDesk(): string
+    {
+        $actor=(int)$this->employee->get_logged_in_employee_info()->person_id;
+        $admin=$this->employee->isAdmin($actor);
+        $today=date('Y-m-d');
+        $from=(string)$this->request->getGet('from');$to=(string)$this->request->getGet('to');
+        if(!\App\Libraries\MarketBook::dateOk($from))$from=date('Y-m-01');
+        if(!\App\Libraries\MarketBook::dateOk($to))$to=$today;
+        if($from>$to)[$from,$to]=[$to,$from];
+        $shift=\App\Libraries\StoreOps::shift($actor);
+        return view('market/desk',compact('admin','actor','shift','today','from','to'));
+    }
+
+    public function postDesk(): RedirectResponse
+    {
+        $actor=(int)$this->employee->get_logged_in_employee_info()->person_id;
+        $tab=(string)$this->request->getPost('tab');
+        if(!in_array($tab,['period','moves','cash','audit','staff','plans','accounts','controls','lots'],true))$tab='cash';
+        $url=site_url('home/desk').'#'.$tab;
+        try{
+            $message=\App\Libraries\StoreOps::act($this->request->getPost(),$actor,$this->employee->isAdmin($actor));
+            return redirect()->to($url)->with('deskOk',$message);
+        }catch(\DomainException $e){return redirect()->to($url)->with('deskError',$e->getMessage());}
+        catch(\Throwable $e){log_message('error','Store operation: '.$e->getMessage());return redirect()->to($url)->with('deskError','تعذر الحفظ. راجع البيانات وسجل العمليات.');}
+    }
+
+
+
+    public function getJournal(): string
+    {
+        $areas=\App\Libraries\ShopJournal::rights((int)$this->session->get('person_id'));
+        if(!$areas)return view('home/home');
+        return view('partial/shop_journal',['areas'=>$areas,'config'=>config(\Config\OSPOS::class)->settings]);
+    }
+
+    public function postJournaldata(): ResponseInterface
+    {
+        $reply=$this->response->noCache();
+        if(!$this->request->isAJAX()||$this->request->getMethod()!=='POST'||$this->request->getHeaderLine('Sec-Fetch-Site')==='cross-site'){
+            return $reply->setStatusCode(403)->setJSON(['ok'=>false,'message'=>'طلب غير مسموح.']);
+        }
+        try {
+            $journal=new \App\Libraries\ShopJournal((int)$this->session->get('person_id'));
+            return $reply->setJSON(['ok'=>true,'data'=>$journal->read($this->request->getPost())]);
+        } catch(\DomainException $e){
+            return $reply->setJSON(['ok'=>false,'message'=>$e->getMessage()]);
+        } catch(\Throwable $e){
+            log_message('error','Journal display: '.get_class($e).' '.$e->getMessage());
+            return $reply->setJSON(['ok'=>false,'message'=>'تعذّر قراءة السجل. راجع الفترة وصلاحيات المخزن وأعد المحاولة.']);
+        }
+    }
+
+
 }

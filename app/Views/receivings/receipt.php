@@ -24,7 +24,7 @@ if (isset($error_message)) {
     exit;
 }
 
-echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'selected_printer' => 'receipt_printer']) ?>
+echo view('partial/print_receipt', ['print_after_sale'=>$print_after_sale, 'selected_printer'=>'receipt_printer']) ?>
 
 <div class="print_hide" id="control_buttons" style="text-align: right;">
     <a href="javascript:printdoc();">
@@ -62,6 +62,8 @@ echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'sele
         <div id="employee"><?= lang('Employees.employee') . esc(": $employee") ?></div>
     </div>
 
+    <?php $invoiceFX=\App\Libraries\StoreOps::one('SELECT * FROM @pbuy_fx WHERE receiving_id=?',[(int)substr((string)$receiving_id,5)]);
+    if($invoiceFX): ?><p dir="rtl">فاتورة المورد <bdi><?= esc($invoiceFX['units'].' '.$invoiceFX['code']) ?></bdi><br>سعر الصرف وقت الشراء <?= (float)$invoiceFX['rate'] ?> · بالعملة الأساسية <?= to_currency($invoiceFX['base_total']) ?></p><?php endif ?>
     <table id="receipt_items">
         <tr>
             <th style="width: 40%;"><?= lang('Items.item') ?></th>
@@ -74,7 +76,10 @@ echo view('partial/print_receipt', ['print_after_sale', $print_after_sale, 'sele
             <tr>
                 <td><?= esc($item['name'] . ' ' . $item['attribute_values']) ?></td>
                 <td><?= to_currency($item['price']) ?></td>
+                <?php if(!empty($item['by_weight'])): ?><td dir="rtl"><bdi data-kg-print="<?= \App\Libraries\StoreOps::formatKg($item['quantity']) ?>"><?= \App\Libraries\StoreOps::formatKg($item['quantity']) ?></bdi> كجم<br><?= (int)round(abs($item['quantity'])*1000) ?> جرام</td>
+                <?php else: ?>
                 <td><?= to_quantity_decimals($item['quantity']) . ' ' . ($show_stock_locations ? ' [' . esc($item['stock_name']) . ']' : '') ?>&nbsp;&nbsp;&nbsp;x <?= $item['receiving_quantity'] != 0 ? to_quantity_decimals($item['receiving_quantity']) : 1 ?></td>
+                <?php endif ?>
                 <td><div class="total-value"><?= to_currency($item['total']) ?></div></td>
             </tr>
             <tr>

@@ -155,7 +155,9 @@ class Expenses extends Secure_Controller
         $config = config(OSPOS::class)->settings;
         $newdate = $this->request->getPost('date', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
-        $date_formatter = date_create_from_format($config['dateformat'] . ' ' . $config['timeformat'], $newdate);
+        $date_formatter = date_create_from_format($config['dateformat'] . ' ' . $config['timeformat'], (string)$newdate);
+        $warnings=\DateTime::getLastErrors();
+        if(!$date_formatter||($warnings&&($warnings['error_count']||$warnings['warning_count'])))return $this->response->setJSON(['success'=>false,'message'=>'أدخل تاريخ المصروف ووقته بصورة صحيحة.']);
 
         $current_employee_id = $this->employee->get_logged_in_employee_info()->person_id;
         $submitted_employee_id = $this->request->getPost('employee_id', FILTER_SANITIZE_NUMBER_INT);
@@ -184,7 +186,15 @@ class Expenses extends Secure_Controller
             'deleted'             => $this->request->getPost('deleted') != null
         ];
 
-        if ($this->expense->save_value($expense_data, $expense_id)) {
+        try{
+            $posted=$this->expense->save_value($expense_data, $expense_id);
+        }catch(\DomainException $e){
+            return $this->response->setJSON(['success'=>false,'message'=>$e->getMessage()]);
+        }catch(\Throwable $e){
+            log_message('error','Expense posting: '.$e->getMessage());
+            return $this->response->setJSON(['success'=>false,'message'=>'تعذر حفظ المصروف وقيوده. راجع الفترة وحالة العملية قبل إعادة المحاولة.']);
+        }
+        if ($posted) {
             // New Expense
             if ($expense_id == NEW_ENTRY) {
                 return $this->response->setJSON(['success' => true, 'message' => lang('Expenses.successful_adding'), 'id' => $expense_data['expense_id']]);
@@ -203,7 +213,15 @@ class Expenses extends Secure_Controller
     {
         $expenses_to_delete = $this->request->getPost('ids', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
-        if ($this->expense->delete_list($expenses_to_delete)) {
+        try{
+            $posted=$this->expense->delete_list($expenses_to_delete);
+        }catch(\DomainException $e){
+            return $this->response->setJSON(['success'=>false,'message'=>$e->getMessage()]);
+        }catch(\Throwable $e){
+            log_message('error','Expense posting: '.$e->getMessage());
+            return $this->response->setJSON(['success'=>false,'message'=>'تعذر حفظ المصروف وقيوده. راجع الفترة وحالة العملية قبل إعادة المحاولة.']);
+        }
+        if ($posted) {
             return $this->response->setJSON(['success' => true, 'message' => lang('Expenses.successful_deleted') . ' ' . count($expenses_to_delete) . ' ' . lang('Expenses.one_or_multiple'), 'ids' => $expenses_to_delete]);
         } else {
             return $this->response->setJSON(['success' => false, 'message' => lang('Expenses.cannot_be_deleted'), 'ids' => $expenses_to_delete]);

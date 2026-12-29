@@ -15,7 +15,7 @@
 ?>
 
 <!doctype html>
-<html lang="<?= current_language_code() ?>">
+<html lang="<?= current_language_code() ?>" dir="<?= str_starts_with(current_language_code(), 'ar') ? 'rtl' : 'ltr' ?>">
 
 <head>
     <meta charset="utf-8">

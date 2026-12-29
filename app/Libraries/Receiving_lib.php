@@ -262,7 +262,7 @@ class Receiving_lib
 
     /**
      * @param string $itemId
-     * @param int $quantity
+     * @param float $quantity
      * @param int|null $itemLocation
      * @param float $discount
      * @param int $discountType
@@ -274,12 +274,13 @@ class Receiving_lib
      * @param bool $includeDeleted
      * @return bool
      */
-    public function add_item(string $itemId, int $quantity = 1, ?int $itemLocation = null, float $discount = 0, int $discountType = 0, ?float $price = null, ?string $description = null, ?string $serialNumber = null, ?float $receivingQuantity = null, ?int $receivingId = null, bool $includeDeleted = false): bool
+    public function add_item(string $itemId, float $quantity = 1, ?int $itemLocation = null, float $discount = 0, int $discountType = 0, ?float $price = null, ?string $description = null, ?string $serialNumber = null, ?float $receivingQuantity = null, ?int $receivingId = null, bool $includeDeleted = false, bool $weight = false, string $code = '', string $rate = '1', string $unitLabel = ''): bool
     {
         $config = config(OSPOS::class)->settings;
-        $packageBarcode = $this->item->get_package_barcode($itemId);
+        $packageBarcode = $receivingId === null ? $this->item->get_package_barcode($itemId) : null;
         if ($packageBarcode !== null) {
-            $itemId = (string) $packageBarcode['item_id'];
+            $itemId = $this->item->marketUnitCode((int)$packageBarcode['item_id']);
+            if ($itemId === '') return false;
             $receivingQuantity = (float) $packageBarcode['quantity_multiplier'];
             if ($price === null && $packageBarcode['purchase_price'] !== null) {
                 $price = (float) $packageBarcode['purchase_price'] / max(1, $receivingQuantity);
@@ -304,6 +305,8 @@ class Receiving_lib
             }
 
             if ($item['item_id'] == $itemId && $item['item_location'] == $itemLocation
+                && $receivingId===null && ($item['unit_label']??'')===$unitLabel && (bool)($item['by_weight']??false)===$weight
+                && ($item['buy_code']??'')===$code && (float)$item['discount']===$discount && (int)$item['discount_type']===$discountType
                 && (float) $item['receiving_quantity'] == (float) ($receivingQuantity ?? 1)
                 && (float) $item['price'] == (float) ($price ?? $itemInfo->cost_price)) {
                 $itemAlreadyInSale = true;
@@ -317,7 +320,7 @@ class Receiving_lib
         if ($packageBarcode !== null) {
             $itemInfo->receiving_quantity = (float) $packageBarcode['quantity_multiplier'];
         }
-        $price = $price != null ? $price : $itemInfo->cost_price;
+        $price = $price ?? $itemInfo->cost_price;
 
         if ($config['multi_pack_enabled']) {
             $itemInfo->name .= NAME_SEPARATOR . $itemInfo->pack_name;
@@ -332,6 +335,12 @@ class Receiving_lib
             ];
         }
 
+        if(($receivingQuantity??1)>1){
+            $caption=($packageBarcode['unit_type']??'')==='pack'?'باكت':'عبوة';
+            if(($packageBarcode['unit_type']??'')==='carton')$caption='كرتون';
+            if($unitLabel!=='')$caption=$unitLabel;
+            $receivingQuantityChoices=[(int)$receivingQuantity=>$caption.' × '.(int)$receivingQuantity];
+        }
         // The item's primary barcode represents one retail unit. A carton barcode
         // supplies its own multiplier above, while the dropdown still offers xN.
         if (is_null($receivingQuantity)) {
@@ -355,18 +364,19 @@ class Receiving_lib
                 'allow_alt_description'      => $itemInfo->allow_alt_description,
                 'is_serialized'              => $itemInfo->is_serialized,
                 'quantity'                   => $quantity,
+                'unit_label'=>$unitLabel, 'by_weight' => $weight, 'buy_code'=>$code, 'buy_rate'=>$rate,
                 'discount'                   => $discount,
                 'discount_type'              => $discountType,
                 'in_stock'                   => $this->item_quantity->get_item_quantity((int) $itemId, $itemLocation)->quantity,
                 'price'                      => $price,
                 'receiving_quantity'         => $receivingQuantity,
-                'receiving_quantity_choices' => $receivingQuantityChoices,
+                'receiving_quantity_choices' => $weight?[1=>'كجم']:$receivingQuantityChoices,
                 'total'                      => $this->get_item_total($quantity, $price, $discount, $discountType, $receivingQuantity)
             ]
         ];
 
         if ($itemAlreadyInSale) {
-            $items[$updateKey]['quantity'] += $quantity;
+            $items[$updateKey]['quantity'] = (float)bcadd((string)$items[$updateKey]['quantity'],(string)$quantity,3);
             $items[$updateKey]['total'] = $this->get_item_total($items[$updateKey]['quantity'], $price, $discount, $discountType, $items[$updateKey]['receiving_quantity']);
         } else {
             $items += $item;
@@ -441,10 +451,11 @@ class Receiving_lib
         $this->clear_comment();
 
         foreach ($this->receiving->get_receiving_items($receivingId)->getResult() as $row) {
-            $this->add_item($row->item_id, -$row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true);
+            $weighted=(bool)\App\Libraries\StoreOps::one('SELECT line_no FROM @pbuy_units WHERE receiving_id=? AND item_id=? AND line_no=?',[$receivingId,$row->item_id,$row->line]);
+            $this->add_item($row->item_id, -$row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true,$weighted);
         }
 
-        $this->set_supplier($this->receiving->get_supplier($receivingId)->person_id);
+        $this->set_supplier((int)($this->receiving->get_supplier($receivingId)->person_id??-1)?:-1);
     }
 
     /**
@@ -475,10 +486,11 @@ class Receiving_lib
         $this->remove_supplier();
 
         foreach ($this->receiving->get_receiving_items($receivingId)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true);
+            $weighted=(bool)\App\Libraries\StoreOps::one('SELECT line_no FROM @pbuy_units WHERE receiving_id=? AND item_id=? AND line_no=?',[$receivingId,$row->item_id,$row->line]);
+            $this->add_item($row->item_id, $row->quantity_purchased, $row->item_location, $row->discount, $row->discount_type, $row->item_unit_price, $row->description, $row->serialnumber, $row->receiving_quantity, $receivingId, true,$weighted);
         }
 
-        $this->set_supplier((int) $this->receiving->get_supplier($receivingId)->person_id);
+        $this->set_supplier((int)($this->receiving->get_supplier($receivingId)->person_id??-1)?:-1);
         // $this->set_reference($this->receiving->get_info($receivingId)->getRow()->reference);
     }
 
@@ -504,19 +516,20 @@ class Receiving_lib
      */
     public function get_item_total(float $quantity, float $price, float $discount, ?int $discountType, float $receivingQuantity): string
     {
-        $extended_quantity = bcmul($quantity, $receivingQuantity);
-        $total = bcmul($extended_quantity, $price);
+        $extended_quantity = bcmul((string)$quantity,(string)$receivingQuantity,6);
+        $total = bcmul($extended_quantity,(string)$price,10);
         $discount_amount = $discount;
 
         if ($discountType == PERCENT) {
-            $discount_fraction = bcdiv($discount, 100);
-            $discount_amount = bcmul($total, $discount_fraction);
+            $discount_fraction = bcdiv((string)$discount,'100',8);
+            $discount_amount = bcmul($total,$discount_fraction,10);
         } elseif ($quantity < 0) {
             // A fixed discount must reverse with the quantity on a purchase return.
             $discount_amount = bcmul($discount_amount, -1);
         }
 
-        return bcsub($total, $discount_amount);
+        $net=bcsub($total,(string)$discount_amount,10);
+        return bcadd($net,$net<0?'-0.005':'0.005',2);
     }
 
     /**
@@ -526,7 +539,7 @@ class Receiving_lib
     {
         $total = 0;
         foreach ($this->get_cart() as $item) {
-            $total = bcadd($total, $this->get_item_total(($item['quantity']), $item['price'], $item['discount'], $item['discount_type'], $item['receiving_quantity']));
+            $total=bcadd((string)$total,$this->get_item_total($item['quantity'],$item['price'],$item['discount'],$item['discount_type'],$item['receiving_quantity']),2);
         }
 
         return $total;

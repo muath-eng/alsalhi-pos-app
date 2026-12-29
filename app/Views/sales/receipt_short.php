@@ -47,18 +47,14 @@
         <div id="employee"><?= lang('Employees.employee') . esc(": $employee") ?></div>
     </div>
 
-    <table id="receipt_items">
-        <tr>
-            <th style="width:50%;"><?= lang('Sales.description_abbrv') ?></th>
-            <th style="width:25%;"><?= lang('Sales.quantity') ?></th>
-            <th colspan="4" style="width:25%;" class="total-value"><?= lang('Sales.total') ?></th>
-        </tr>
+    <style>
+.sold-name,.sold-qty{font-weight:700!important;color:#111!important;white-space:normal!important;overflow-wrap:anywhere;line-height:1.55}
+@media print{#receipt_wrapper,#receipt_items,.items_58{max-width:100%!important;margin:auto!important} #receipt_items,.items_58{width:100%!important}#receipt_items td,.items_58 td,#items td.item-name{white-space:normal!important;overflow:visible!important;height:auto!important;overflow-wrap:anywhere}#receipt_items tr,#items tr,.items_58 tr{break-inside:avoid}.sold-name,.sold-qty{font-size:11pt!important;visibility:visible!important}}
+</style>
+<?php if (count($cart) && (float)current($cart)['quantity']<0): ?><div style="text-align:center;font-weight:bold;border:1px solid;padding:4px">مرتجع مبيعات · الكمية المرتجعة</div><?php endif ?>
+<table id="receipt_items">
         <?php foreach ($cart as $line => $item) { ?>
-            <tr>
-                <td><?= esc(ucfirst($item['name'] . ' ' . $item['attribute_values'])) ?></td>
-                <td><?= to_quantity_decimals($item['quantity']) ?></td>
-                <td class="total-value"><?= to_currency($item[($config['receipt_show_total_discount'] ? 'total' : 'discounted_total')]) ?></td>
-            </tr>
+            <tr><td colspan="3" dir="rtl" style="text-align:right;border-top:1px dashed #777;padding-top:5px"><strong dir="auto" class="sold-name"><?= esc(trim($item['name'].' '.($item['attribute_values']??''))) ?></strong><br>الكمية <b class="sold-qty" dir="ltr"><?= ((float)$item['quantity']!=(int)$item['quantity']?\App\Libraries\StoreOps::formatKg(abs((float)$item['quantity'])):to_quantity_decimals((string)abs((float)$item['quantity']))) ?></b> × <?= to_currency($item['price']) ?><br>الإجمالي <bdi><?= to_currency($item[($config['receipt_show_total_discount'] ? 'total' : 'discounted_total')]) ?></bdi> </td></tr>
             <tr>
                 <?php if ($config['receipt_show_description']) { ?>
                     <td colspan="2"><?= esc($item['description']) ?></td>

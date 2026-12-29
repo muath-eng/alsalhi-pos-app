@@ -13,7 +13,10 @@
 <ul id="error_message_box" class="error_message_box"></ul>
 
 <?= form_open("expenses/save/$expenses_info->expense_id", ['id' => 'expenses_edit_form', 'class' => 'form-horizontal']) ?>
-    <fieldset id="item_basic_info">
+    <input type="hidden" name="expense_key" value="<?= bin2hex(random_bytes(16)) ?>">
+<input type="hidden" name="expense_version" value="<?= \App\Libraries\ExpensePosting::version($expenses_info) ?>">
+<?php if((int)$expenses_info->expense_id>0): ?><p class="alert alert-info">يحفظ النظام القيد السابق ويسجل عكسه ثم يرحّل المبلغ المحدّث. يتطلب ذلك صلاحية تعديل المصروفات.</p><?php endif ?>
+<fieldset id="item_basic_info">
 
         <div class="form-group form-group-sm">
             <?= form_label(lang('Expenses.info'), 'expenses_info', ['class' => 'control-label col-xs-3']) ?>

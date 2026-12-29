@@ -12,6 +12,7 @@ class IsLoggedIn implements FilterInterface
 {
     public function before(RequestInterface $request, $arguments = null)
     {
+        service('response')->noCache();
         $employee = model(Employee::class);
 
         if (!$employee->is_logged_in()) {
