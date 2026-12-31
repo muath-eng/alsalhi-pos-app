@@ -66,8 +66,8 @@ final class MarketBook
             $purchase=bcadd($purchase,$r['total'],2);
             $move($r['dt'],($r['total']<0?'مرتجع شراء ':'شراء ').$r['id'],$r['total']<0?$r['tender']:bcsub('0',$r['tender'],2));
         }
-        $freight = $query("SELECT moment dt,ref_id id,cash FROM {$p}ops_events WHERE kind='سند صرف نقل' AND moment>=? AND moment<?",$period);
-        foreach ($freight as $r) $move($r['dt'],'صرف نقل للفاتورة '.$r['id'],$r['cash']);
+        $freight = $query("SELECT moment dt,detail,cash FROM {$p}ops_events WHERE kind='سند صرف نقل' AND moment>=? AND moment<?",$period);
+        foreach ($freight as $r) $move($r['dt'],'صرف نقل '.substr($r['detail'],0,19),$r['cash']);
         foreach($expenses as $r){
             $spend=bcadd($spend,$r['amount'],2);
             $move($r['dt'],'مصروف '.$r['id'].' '.$r['description'],bcsub('0',$r['paid'],2));

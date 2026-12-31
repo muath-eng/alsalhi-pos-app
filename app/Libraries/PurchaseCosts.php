@@ -128,41 +128,38 @@ final class PurchaseCosts
             FROM @pops_events e WHERE e.ref_id=? AND e.kind=? LIMIT 1",[$id,'استحقاق نقل']);
     }
 
-    public static function balances(): array
+    /** One payable account. Vouchers do not settle individual invoices. */
+    public static function balance(bool $lock=false): array
     {
-        return StoreOps::all("SELECT ref_id, MIN(posted) AS day,
-            SUM(CASE WHEN origin='freight' THEN amount ELSE 0 END) AS accrued,
-            SUM(CASE WHEN origin='freight_pay' THEN amount ELSE 0 END) AS paid
-            FROM @pops_journal WHERE origin IN ('freight','freight_pay')
-            GROUP BY ref_id ORDER BY ref_id DESC");
+        // Current locking read serializes concurrent payments even across shifts.
+        $row=StoreOps::one("SELECT
+            COALESCE(SUM(CASE WHEN cr='206' THEN amount ELSE 0 END),0) accrued,
+            COALESCE(SUM(CASE WHEN dr='206' THEN amount ELSE 0 END),0) paid
+            FROM @pops_journal WHERE origin IN ('freight','freight_pay')".($lock?' FOR UPDATE':''));
+        $row['due']=bcsub((string)$row['accrued'],(string)$row['paid'],2);
+        return $row;
     }
 
-    public static function pay(int $actor,int $id,string $raw,string $person,string $nonce): string
+    public static function pay(int $actor,string $account,string $raw,string $note,string $nonce): string
     {
         if (!StoreOps::permit($actor,'freight_pay')) throw new DomainException('لا تملك صلاحية صرف النقل.');
+        if ($account!=='206') throw new DomainException('اختر حساب النقل والمواصلات.');
         $amount=self::number($raw);
-        $person=trim($person);
-        if ($amount<=0 || $id<=0 || $person==='' || mb_strlen($person)>80)
-            throw new DomainException('راجع الفاتورة واسم المستلم ومبلغ الصرف.');
+        $note=trim($note);
+        if ($amount<=0 || mb_strlen($note)>160)
+            throw new DomainException('أدخل مبلغاً موجباً وبياناً اختياريًا لا يزيد عن ١٦٠ حرفًا.');
         $db=db_connect();
         if (!$db->transBegin()) throw new \RuntimeException('Transaction error');
         try {
             RegisterGuard::claim($nonce);
             $shift=StoreOps::shift($actor,true);
             if (StoreOps::rules()['shift'] && !$shift) throw new DomainException('افتح الوردية أولاً.');
-            if (!StoreOps::one('SELECT receiving_id FROM @preceivings WHERE receiving_id=? FOR UPDATE',[$id]))
-                throw new DomainException('الفاتورة غير موجودة.');
-            $due='0.00';
-            $lines=StoreOps::all("SELECT origin,amount FROM @pops_journal WHERE ref_id=?
-                AND origin IN ('freight','freight_pay') FOR UPDATE",[$id]);
-            foreach ($lines as $r) {
-                $due=$r['origin']==='freight'?bcadd($due,$r['amount'],2):bcsub($due,$r['amount'],2);
-            }
+            $due=self::balance(true)['due'];
             if (bccomp($amount,$due,2)>0) throw new DomainException('المبلغ يتجاوز المتبقي وهو '.$due);
             $voucher='TR-'.strtoupper(substr($nonce,0,16));
-            $memo=$voucher.' · RECV '.$id.' · '.$person;
-            StoreOps::entry($actor,'freight_pay',$id,'206','101',$amount,$memo);
-            StoreOps::event($actor,'سند صرف نقل',$id,$memo,bcsub('0',$amount,2));
+            $memo=$voucher.($note!==''?' · '.$note:'');
+            StoreOps::entry($actor,'freight_pay',0,$account,'101',$amount,$memo);
+            StoreOps::event($actor,'سند صرف نقل',0,$memo,bcsub('0',$amount,2));
             if (!$db->transStatus() || !$db->transCommit()) throw new \RuntimeException('Posting failed');
             return $voucher;
         } catch (\Throwable $e) {

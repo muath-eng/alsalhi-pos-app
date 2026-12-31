@@ -16,7 +16,7 @@
 <button id="cash-print" class="btn btn-success" type="button">طباعة حركة الصندوق</button>
 <button class="btn btn-default" type="button" onclick="document.body.classList.remove('cash-only');window.print()">طباعة التقرير</button>
 <a class="btn btn-info" href="<?= site_url('account_ledger') ?>">دفاتر الحسابات</a>
-<a class="btn btn-primary" href="<?= site_url('receivings/freight') ?>">النقل والمواصلات · سند صرف</a>
+<a class="btn btn-primary" href="<?= site_url('receivings/freight') ?>">سند صرف · النقل والمواصلات</a>
 <a class="btn btn-default" href="<?= site_url('expenses') ?>">تسجيل مصروف</a>
 <a class="btn btn-default" href="<?= site_url('reports') ?>">تقارير المخزون والفواتير</a>
 </form>

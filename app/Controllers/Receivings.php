@@ -62,7 +62,7 @@ class Receivings extends Secure_Controller
         if (!\App\Libraries\StoreOps::permit($actor,'freight_pay'))
             return $this->_reload(['error'=>'لا تملك صلاحية سندات صرف النقل.']);
         return view('receivings/freight',[
-            'balances'=>\App\Libraries\PurchaseCosts::balances(),
+            'balance'=>\App\Libraries\PurchaseCosts::balance(),
             'vouchers'=>\App\Libraries\StoreOps::all("SELECT moment,detail,-cash amount FROM @pops_events
                 WHERE kind='سند صرف نقل' ORDER BY moment DESC LIMIT 100"),
             'nonce'=>bin2hex(random_bytes(16))
@@ -74,9 +74,8 @@ class Receivings extends Secure_Controller
         $actor=(int)$this->employee->get_logged_in_employee_info()->person_id;
         $p=$this->request->getPost();
         try {
-            if (($p['approve']??'')!=='1') throw new \DomainException('أكّد صرف المبلغ من الصندوق.');
-            $voucher=\App\Libraries\PurchaseCosts::pay($actor,(int)($p['invoice']??0),
-                $p['amount']??'',$p['recipient']??'',$p['nonce']??'');
+            $voucher=\App\Libraries\PurchaseCosts::pay($actor,$p['account']??'',
+                $p['amount']??'',$p['note']??'',$p['nonce']??'');
             return redirect()->to('receivings/freight')->with('paid_notice','تم اعتماد سند الصرف '.$voucher);
         } catch (\DomainException $e) {
             $message=$e->getMessage();
