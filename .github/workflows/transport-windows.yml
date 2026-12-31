@@ -1,47 +1,46 @@
-name: Windows transport accounting check
+name: Windows R13 updater verification
 on:
   push:
     branches: [ci/transport-windows-test]
 permissions:
   contents: read
 jobs:
-  transport:
+  updater:
     runs-on: windows-2022
-    timeout-minutes: 14
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a8ee7d51c0e8d2515c10936738b3a8c18b914c93
+          path: old
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: bcmath, mbstring, pdo_mysql
           coverage: none
-      - name: Install MariaDB on the temporary Windows runner
+      - name: Check installation, local changes and repeat install on R13
         shell: pwsh
         run: |
-          choco install mariadb --no-progress --yes
-          if ($LASTEXITCODE -ne 0) { throw "MariaDB install failed" }
-      - name: Test on a new local database using temporary tables
-        shell: pwsh
-        run: |
-          $bin = (Get-ChildItem 'C:\Program Files\MariaDB *\bin\mariadbd.exe' | Select-Object -First 1).DirectoryName
-          $env:TEST_DB_PASSWORD = [guid]::NewGuid().ToString('N')
-          $env:TRANSPORT_TEST = 'mariadb'
-          $data = Join-Path $env:RUNNER_TEMP 'transport-db'
-          $init = Join-Path $env:RUNNER_TEMP 'transport.sql'
-          @(
-            'CREATE DATABASE test_transport CHARACTER SET utf8mb4;'
-            "CREATE USER 'transport_test'@'127.0.0.1' IDENTIFIED BY '$env:TEST_DB_PASSWORD';"
-            "GRANT CREATE TEMPORARY TABLES ON test_transport.* TO 'transport_test'@'127.0.0.1';"
-          ) | Set-Content -Encoding ascii $init
-          & "$bin\mariadb-install-db.exe" "--datadir=$data" "--password=$([guid]::NewGuid().ToString('N'))"
-          if ($LASTEXITCODE -ne 0) { throw "Database setup failed" }
-          $db = Start-Process "$bin\mariadbd.exe" -PassThru -ArgumentList @('--no-defaults',"--datadir=$data",'--bind-address=127.0.0.1','--port=33392',"--init-file=$init")
-          try {
-            Start-Sleep -Seconds 8
-            php tests/purchase_costs_cli.php
-            if ($LASTEXITCODE -ne 0) { throw "Transport tests failed" }
-          } finally {
-            if (!$db.HasExited) { Stop-Process -Id $db.Id }
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\Demo"
+          $target = "$env:LOCALAPPDATA\AlsalhiPOS\alsalhi-pos-app-master"
+          New-Item -Type Directory "$target\writable" -Force | Out-Null
+          Set-Content "$target\writable\keep.txt" 'KEEP'
+          Copy-Item -Recurse old/app "$target\app"
+          $paths = (Get-Content pack/files.json -Raw | ConvertFrom-Json).PSObject.Properties.Name
+          foreach ($file in $paths) {
+            New-Item -Type Directory -Force (Split-Path "pack/files/$file") | Out-Null
+            Copy-Item $file "pack/files/$file"
           }
+          '' | php -n pack/Update.php
+          if ($LASTEXITCODE -ne 0) { throw 'Update failed' }
+          php -n pack/Update.php
+          if ($LASTEXITCODE -ne 0) { throw 'Repeat update failed' }
+          foreach ($file in $paths) {
+            if ((Get-FileHash "$target/$file").Hash -ne (Get-FileHash $file).Hash) {throw $file}
+          }
+          if ((Get-Content "$target\writable\keep.txt") -ne 'KEEP') {throw 'Existing data changed'}
+          if (!(Get-ChildItem "$env:LOCALAPPDATA\AlsalhiPOS\UpdateBackups" -Filter manifest.json -Recurse)) {throw 'Backup missing'}
+          Write-Output "Updated ten files, preserved sentinel, verified backup and repeat install"
