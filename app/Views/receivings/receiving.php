@@ -36,6 +36,9 @@ if (isset($success)) {
 
 <?= view('partial/return_desk',['purchaseReturn'=>true]) ?>
 <div dir="rtl" class="hidden-print" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0">
+<?php if (\App\Libraries\StoreOps::permit((int)session('person_id'),'freight_pay')): ?>
+<a class="btn btn-primary" href="<?= site_url('receivings/freight') ?>">النقل والمواصلات · سند صرف</a>
+<?php endif ?>
 <button type="button" class="btn btn-success" style="font-weight:bold;padding:10px 17px;background:#00695a;border:0" data-open-returns>+ إضافة مرتجع مشتريات</button>
 <span style="color:#40576b">اختر الفاتورة، ثم حدّد الأصناف والكميات</span></div>
 <div id="register_wrapper">
@@ -376,13 +379,16 @@ $buyRates=[];foreach(['USD','SAR'] as $iso)$buyRates[$iso]=$buyCurrency===$iso?$
 
                     <?= form_open("$controller_name/complete", ['id' => 'finish_receiving_form', 'class' => 'form-horizontal']) ?>
                         <input type="hidden" name="checkout_key" value="<?= esc($checkoutKey,'attr') ?>">
+<?php if ($mode==='receive' && \App\Libraries\StoreOps::permit((int)session('person_id'),'freight')) {
+    require APPPATH.'Views/partial/purchase_costs.php';
+} ?>
 <?php if($buyCurrency): ?><div class="alert alert-info" dir="rtl">
 إجمالي المورد <bdi><?= bcadd(bcdiv((string)$total,$headBuy['buy_rate'],8),'0.005',2).' '.esc($buyCurrency) ?></bdi>
 <br>السعر المثبت <?= (float)$headBuy['buy_rate'] ?> · المقابل <?= to_currency($total) ?><br>
 المدفوع بالعملة الأساسية. اتركه فارغًا للسداد بالكامل أو اختر آجل. عند تغيير تكلفة صنف أعد إضافته.</div><?php endif ?>
 <details style="background:#edf6f4;padding:8px" dir="rtl"><summary style="cursor:pointer">تواريخ دفعات الفاتورة</summary>
 <p>أدخل التاريخ لتتبع الدفعة بالكمية. عند الإرجاع اختر تاريخ الدفعة المردودة.</p>
-<?php foreach($cart as $key=>$r): ?><label><?= esc($r['name']) ?><input type="date" name="ops_expiry[<?= (int)$key ?>]" class="form-control input-sm"></label><?php endforeach ?>
+<?php foreach($cart as $key=>$r): ?><label><?= esc($r['name']) ?><input type="date" name="ops_expiry[<?= (int)$key ?>]" value="<?= esc((string)($costDraft['ops_expiry'][$key]??''),'attr') ?>" class="form-control input-sm"></label><?php endforeach ?>
 </details>
 
                     <div class="form-group form-group-sm">
@@ -435,7 +441,7 @@ $buyRates=[];foreach(['USD','SAR'] as $iso)$buyRates[$iso]=$buyCurrency===$iso?$
                                         <?= form_dropdown(
                                             'payment_type',
                                             $payment_options,
-                                            [],
+                                            $costDraft['payment_type'] ?? [],
                                             [
                                                 'id'         => 'payment_types',
                                                 'class'      => 'selectpicker show-menu-arrow',
@@ -450,7 +456,7 @@ $buyRates=[];foreach(['USD','SAR'] as $iso)$buyRates[$iso]=$buyCurrency===$iso?$
                                     <td>
                                         <?= form_input([
                                             'name'  => 'amount_tendered',
-                                            'value' => '',
+                                            'value' => $costDraft['amount_tendered'] ?? '',
                                             'class' => 'form-control input-sm',
                                             'size'  => '5'
                                         ]) ?>

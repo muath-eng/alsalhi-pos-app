@@ -100,7 +100,7 @@ class Receiving extends Model
     /**
      * @throws ReflectionException
      */
-    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, float $amountTendered, float $totalAmount, int $receivingId = NEW_ENTRY): int
+    public function save_value(array $items, int $supplier_id, int $employeeId, string $comment, string $reference, ?string $payment_type, float $amountTendered, float $totalAmount, int $receivingId = NEW_ENTRY, array $plan = []): int
     {
         $attribute = model(Attribute::class);
         $inventory = model('Inventory');
@@ -159,7 +159,7 @@ class Receiving extends Model
             $items_received = bcmul((string)$item_data['quantity'],(string)($item_data['receiving_quantity']?:1),3);
 
             // Update cost price, if changed AND is set in config as wanted
-            if ($cur_item_info->cost_price != $item_data['price'] && $config['receiving_calculate_average_price']) {
+            if (!$plan && $cur_item_info->cost_price != $item_data['price'] && $config['receiving_calculate_average_price']) {
                 $item->change_cost_price($item_data['item_id'],(float)$items_received,$item_data['price'],$cur_item_info->cost_price);
             }
 
@@ -242,6 +242,10 @@ class Receiving extends Model
         }
 
         try{
+            if ($plan) {
+                \App\Libraries\PurchaseCosts::post($receivingId,$employeeId,$items,$plan,
+                    (bool)$config['receiving_calculate_average_price']);
+            }
             if($payment_type!==null)\App\Libraries\StoreOps::receive($receivingId,$employeeId,$items,(string)$totalAmount,$receivings_data['amount_tendered'],$payment_type,$supplier_id);
         }catch(\Throwable $e){$this->db->transRollback();log_message('error','Stock receipt: '.$e->getMessage());return -1;}
         return $this->db->transComplete() && $this->db->transStatus() ? $receivingId : -1;

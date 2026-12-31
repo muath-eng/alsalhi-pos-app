@@ -34,7 +34,7 @@ function Sync-Units($existing){
     if(!$m.old -and !(Test-Path -LiteralPath $target)){$pending+=$m.file;continue}
     $hash=(Get-FileHash -LiteralPath $target).Hash
     if($hash -eq $m.new){continue}
-    if($hash -ne $m.old -and $hash -ne $m.r2 -and $hash -ne $m.r4 -and $hash -ne $m.r5 -and $hash -ne $m.r51 -and $hash -ne $m.r6 -and $hash -ne $m.r7 -and $hash -ne $m.r8 -and $hash -ne $m.r9 -and $hash -ne $m.r10){throw "Different local version: $($m.file). No overwrite."}
+    if($hash -ne $m.old -and $hash -ne $m.r2 -and $hash -ne $m.r4 -and $hash -ne $m.r5 -and $hash -ne $m.r51 -and $hash -ne $m.r6 -and $hash -ne $m.r7 -and $hash -ne $m.r8 -and $hash -ne $m.r9 -and $hash -ne $m.r10 -and $hash -ne $m.r13){throw "Different local version: $($m.file). No overwrite."}
     $pending+=$m.file
  }
  if(!$pending.Count){return}

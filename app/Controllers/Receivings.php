@@ -56,6 +56,36 @@ class Receivings extends Secure_Controller
         return $this->_reload();
     }
 
+    public function getFreight(): string
+    {
+        $actor=(int)$this->employee->get_logged_in_employee_info()->person_id;
+        if (!\App\Libraries\StoreOps::permit($actor,'freight_pay'))
+            return $this->_reload(['error'=>'لا تملك صلاحية سندات صرف النقل.']);
+        return view('receivings/freight',[
+            'balance'=>\App\Libraries\PurchaseCosts::balance(),
+            'vouchers'=>\App\Libraries\StoreOps::all("SELECT moment,detail,-cash amount FROM @pops_events
+                WHERE kind='سند صرف نقل' ORDER BY moment DESC LIMIT 100"),
+            'nonce'=>bin2hex(random_bytes(16))
+        ]);
+    }
+
+    public function postFreight()
+    {
+        $actor=(int)$this->employee->get_logged_in_employee_info()->person_id;
+        $p=$this->request->getPost();
+        try {
+            $voucher=\App\Libraries\PurchaseCosts::pay($actor,$p['account']??'',
+                $p['amount']??'',$p['note']??'',$p['nonce']??'');
+            return redirect()->to('receivings/freight')->with('paid_notice','تم اعتماد سند الصرف '.$voucher);
+        } catch (\DomainException $e) {
+            $message=$e->getMessage();
+        } catch (\Throwable $e) {
+            log_message('error','Freight payment: '.$e->getMessage());
+            $message='تعذّر تأكيد الصرف. راجع السندات قبل إعادة المحاولة.';
+        }
+        return redirect()->to('receivings/freight')->with('pay_error',$message);
+    }
+
     /**
      * Returns search suggestions for an item. Used in app/Views/sales/register.php
      *
@@ -417,6 +447,7 @@ class Receivings extends Secure_Controller
 
         $employee_id = $this->employee->get_logged_in_employee_info()->person_id;
         $receiving_ids = $receiving_id == -1 ? $this->request->getPost('ids', FILTER_SANITIZE_NUMBER_INT) : [$receiving_id];
+        foreach ((array)$receiving_ids as $receipt) if (\App\Libraries\PurchaseCosts::recorded((int)$receipt)) return $this->response->setJSON(['success'=>false,'message'=>'الفاتورة مرتبطة بتكاليف مخزون مرحّلة. استخدم مرتجع المشتريات.']);
         foreach((array)$receiving_ids as $receipt)if(\App\Libraries\StoreOps::one('SELECT receiving_id FROM @pbuy_fx WHERE receiving_id=?',[(int)$receipt]))return $this->response->setJSON(['success'=>false,'message'=>'لا تحذف فاتورة عملة مرحّلة.']);
 
         if(\App\Libraries\ReturnDesk::linked(true,(array)$receiving_ids))return $this->response->setJSON(['success'=>false,'message'=>'هذه الفاتورة مرتبطة بمرتجع معتمد. لا يمكن تعديلها أو حذفها.']);
@@ -523,13 +554,34 @@ class Receivings extends Secure_Controller
                 if($dupe){
                     $stamp=hash('sha256',serialize([$employee_id,$supplier_id,$dupe['receiving_id'],$data['reference'],$data['stock_location']]));
                     if($this->request->getPost('allow_repeated_reference')!==$stamp){
-                        return $this->_reload(['warning'=>'رقم مرجع المورد مستخدم في فاتورة أخرى. راجع المرجع والمبلغ قبل متابعة الحفظ.','repeatReference'=>$stamp]);
+                        $repeatNotice = ['warning'=>'رقم مرجع المورد مستخدم في فاتورة أخرى. راجع المرجع والمبلغ قبل متابعة الحفظ.','repeatReference'=>$stamp];
                     }
                 }
             }
         }
+        $input = $this->request->getPost('freight') ?? [];
+        if (!is_array($input)) return $this->_reload(['error'=>'بيانات المصاريف غير صالحة.']);
+        try {
+            $plan = \App\Libraries\PurchaseCosts::calculate($data['cart'],$input,$this->receiving_lib);
+            if ($plan) {
+                if (!\App\Libraries\StoreOps::permit((int)$employee_id,'freight'))
+                    throw new \DomainException('لا تملك صلاحية إضافة مصاريف المشتريات.');
+                $stamp = hash('sha256',serialize([$this->request->getPost('checkout_key'),$plan]));
+                if ($this->request->getPost('review_costs') || $this->request->getPost('confirm_costs')!==$stamp) {
+                    return $this->_reload(($repeatNotice ?? []) + ['costPlan'=>$plan,'costStamp'=>$stamp,
+                        'warning'=>'راجع توزيع المصاريف وأكّد المبلغ ثم أتمم الفاتورة. لم يتم الحفظ بعد.']);
+                }
+            } elseif ($this->request->getPost('review_costs') || $this->request->getPost('confirm_costs')) {
+                throw new \DomainException('أدخل المصاريف لمعاينة التوزيع. لم يتم حفظ الفاتورة.');
+            }
+        } catch (\DomainException $e) {
+            return $this->_reload(['error'=>$e->getMessage()]);
+        }
+        if (isset($repeatNotice)) {
+            return $this->_reload($repeatNotice + ($plan ? ['costPlan'=>$plan,'costStamp'=>$stamp] : []));
+        }
         // SAVE receiving to database
-        $data['receiving_id'] = 'RECV ' . $this->receiving->save_value($data['cart'], $supplier_id, $employee_id, $data['comment'], $data['reference'], $data['payment_type'], $data['amount_tendered'], $data['total'], $data['stock_location']);
+        $data['receiving_id'] = 'RECV ' . $this->receiving->save_value($data['cart'], $supplier_id, $employee_id, $data['comment'], $data['reference'], $data['payment_type'], $data['amount_tendered'], $data['total'], $data['stock_location'], $plan);
 
         if(RegisterGuard::error()!=='')return $this->_reload(['error'=>RegisterGuard::error()]);
         if ($data['receiving_id'] == 'RECV -1') {
@@ -675,6 +727,8 @@ class Receivings extends Secure_Controller
         $data['print_after_sale'] = $this->receiving_lib->is_print_after_sale();
 
         $data['checkoutKey']=RegisterGuard::issue(true,$this->receiving_lib);
+        $data['costDraft'] = $this->request->getPost('checkout_key') === $data['checkoutKey']
+            ? $this->request->getPost() : [];
         return view("receivings/receiving", $data);
     }
 
@@ -684,6 +738,7 @@ class Receivings extends Secure_Controller
      */
     public function postSave(int $receiving_id = -1): ResponseInterface
     {
+        if (\App\Libraries\PurchaseCosts::recorded($receiving_id)) return $this->response->setJSON(['success'=>false,'message'=>'الفاتورة مرتبطة بتكاليف مخزون مرحّلة. استخدم مرتجع المشتريات.']);
         if(\App\Libraries\ReturnDesk::linked(true,(array)$receiving_id))return $this->response->setJSON(['success'=>false,'message'=>'هذه الفاتورة مرتبطة بمرتجع معتمد. لا يمكن تعديلها أو حذفها.']);
         $personId = $this->session->get('person_id');
 

@@ -40,19 +40,21 @@
   {
     "file": "Controllers/Receivings.php",
     "old": "ae1f6b62ec8c642f0053e2f2c191b489f407a85b01c8227dde9b287b87799a14",
-    "new": "e3b08e9e5426f6a057e250aebfb2b103e647e0f83d89f6d064825a4b701d7f98",
+    "new": "13d7b58aff73edf058bc6d6cff41e37a68ab82d4b075a343fae361c3be2092aa",
     "r4": "97dc2d6e9428c35a47f4baf1220c5a4e2615e1b847ba893c6a7d99b4959a9549",
     "r51": "f87d3f8bf3ea6c0e97edb159a64f0094b1faf68d6d2a06ca03e2cb178a29ea81",
     "r6": "4acaacae40e733c3bad719d7d85c0acbba838addd9c4b6521a5726658b6b3065",
-    "r7": "562a448ed57b1afc0419564f4b4aa2ef460a851e131af1ce6e0b6f08095b6fca"
+    "r7": "562a448ed57b1afc0419564f4b4aa2ef460a851e131af1ce6e0b6f08095b6fca",
+    "r13": "e3b08e9e5426f6a057e250aebfb2b103e647e0f83d89f6d064825a4b701d7f98"
   },
   {
     "file": "Views/receivings/receiving.php",
     "old": "a7537cf7d612862bd175e5fa2c1bb007eb9210af4697673ce221ec5dbe06708b",
-    "new": "af96ad998065c16a6e52f6c089ade175caa9fa0ace838b0c89cafef554c73d52",
+    "new": "65a1931c8e0ab15700c9961df908010260faef0cc0614baa12396967e2e54682",
     "r4": "b2a159edb50ea9635d78972ff28bf2a7f733be39ae41fb20f8784a9855bbf277",
     "r51": "fb7587804d6db72a2d42d8b1f1d792c6e91ae063e9f92fb54cd222a1bfe4adc9",
-    "r6": "00ae4abc364c58af61aa0d9a248c16efa255e7ccb9c47c187e066947c3c6fa51"
+    "r6": "00ae4abc364c58af61aa0d9a248c16efa255e7ccb9c47c187e066947c3c6fa51",
+    "r13": "af96ad998065c16a6e52f6c089ade175caa9fa0ace838b0c89cafef554c73d52"
   },
   {
     "file": "Libraries/Receiving_lib.php",
@@ -63,9 +65,10 @@
   {
     "file": "Libraries/StoreOps.php",
     "old": "648bbe276efcc4e5715779fdc0d7470f77cf6df59fd24f41ec49c0d2d424bca0",
-    "new": "1c9acc38250704de1ff222b3d3db8d0996345ec47d8894cc2869b98672173dbf",
+    "new": "da515a13ff6efb34e81885da90b9e7ae3759f2d900ae35ad785e4000bf952422",
     "r4": "0fca43b7b3f3a50f469d18f1db266b195483d4573d83916b60a85ea7b9fed112",
-    "r6": "568699a4c8cb3dfb245a6c5f3b78a5737c1042c7294349e5025603a95362c5de"
+    "r6": "568699a4c8cb3dfb245a6c5f3b78a5737c1042c7294349e5025603a95362c5de",
+    "r13": "1c9acc38250704de1ff222b3d3db8d0996345ec47d8894cc2869b98672173dbf"
   },
   {
     "file": "Config/Session.php",
@@ -193,7 +196,8 @@
   {
     "file": "Models/Receiving.php",
     "old": "96d6370d31cbf7fa9f2e13355b037439dfcda987baee25d8f5f28d35b36bc648",
-    "new": "84c24721b87e97f11b8ef40bd7611018f9f2c3c057de45cb05293b9bdf44baf3"
+    "new": "14349a4c75c64d57becdaa022bda76221c11e201dd863464b1767f60850c2756",
+    "r13": "84c24721b87e97f11b8ef40bd7611018f9f2c3c057de45cb05293b9bdf44baf3"
   },
   {
     "file": "Views/partial/transfer_note.php",
@@ -244,5 +248,35 @@
     "file": "Views/home/home.php",
     "old": "62039f6189aab5fee1efe2aecc35b8b933a32751e6a5ef15e8bb4c98b972b96d",
     "new": "50bf5b152a69c3afc0fd151022e5e6bc495e9f3d33df90b3b6f24b1290d98979"
+  },
+  {
+    "file": "Libraries/MarketBook.php",
+    "old": "3978b2463f94ebb46f937079817c2299e42439c27e672a6a6bcc0b622afe7164",
+    "new": "32c87dbbf1a9b221403b3be6e907e65bdd414f2fd1d50cc8ec4a28101c94c248"
+  },
+  {
+    "file": "Libraries/PurchaseCosts.php",
+    "old": "",
+    "new": "c8c53f2e40826a7194a1b62d9b3a1a1af49f1b47954977146beaee9a0e360a75"
+  },
+  {
+    "file": "Views/market/finance.php",
+    "old": "dfa4282833c0ce7ea073482cc046ec7218b384257b51a6e284c21e814697319f",
+    "new": "74c242940f4c32c14b031737a69598e27a7f631c3b3307a88e6c9b3c094a1f55"
+  },
+  {
+    "file": "Views/partial/purchase_costs.php",
+    "old": "",
+    "new": "10d627758f90f4a2684855314e6e8dbe0649944b825cdc91bbd44fb16f7b7933"
+  },
+  {
+    "file": "Views/receivings/freight.php",
+    "old": "",
+    "new": "3b3d4a50b6cf046cbd9d4a3b21dfa07d89c07664ad7114ef07c62ccd34c48cb2"
+  },
+  {
+    "file": "Views/receivings/receipt.php",
+    "old": "497cf9c2587fb7463144932f1e0ce9bf89fd9644ea7c3b6554daa80f41145d11",
+    "new": "b8d8df378c7e1982f8dcb74c8e3625ee0295a444c31acde326ec3431755e1eb7"
   }
 ]
