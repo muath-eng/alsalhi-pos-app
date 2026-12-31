@@ -63,6 +63,12 @@ echo view('partial/print_receipt', ['print_after_sale'=>$print_after_sale, 'sele
     </div>
 
     <?php $invoiceFX=\App\Libraries\StoreOps::one('SELECT * FROM @pbuy_fx WHERE receiving_id=?',[(int)substr((string)$receiving_id,5)]);
+    $transport=\App\Libraries\PurchaseCosts::recorded((int)substr((string)$receiving_id,5));
+    if ($transport): ?>
+        <p dir="rtl">نقل ومواصلات خارج حساب المورد · <?= esc($transport['detail']) ?><br>
+        مجموع المصاريف <?= to_currency($transport['fee']) ?><br>
+        تكلفة البضاعة مع المصاريف <?= to_currency(bcadd((string)$total,(string)$transport['fee'],2)) ?></p>
+    <?php endif;
     if($invoiceFX): ?><p dir="rtl">فاتورة المورد <bdi><?= esc($invoiceFX['units'].' '.$invoiceFX['code']) ?></bdi><br>سعر الصرف وقت الشراء <?= (float)$invoiceFX['rate'] ?> · بالعملة الأساسية <?= to_currency($invoiceFX['base_total']) ?></p><?php endif ?>
     <table id="receipt_items">
         <tr>

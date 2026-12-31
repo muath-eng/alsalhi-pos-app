@@ -10,7 +10,7 @@ final class StoreOps
 {
     public const ACCOUNTS = [
         '101'=>'الصندوق','102'=>'البنك والمحافظ','103'=>'العملاء','104'=>'المخزون','105'=>'سلف الموظفين','107'=>'محفظة العملات','404'=>'أرباح صرف','506'=>'خسائر صرف','106'=>'الأصول الثابتة',
-        '201'=>'الموردون','202'=>'رواتب مستحقة','203'=>'ضرائب مستحقة','204'=>'تسويات الدفع','205'=>'حساب مقابل للتسويات اليدوية',
+        '206'=>'النقل والمواصلات','201'=>'الموردون','202'=>'رواتب مستحقة','203'=>'ضرائب مستحقة','204'=>'تسويات الدفع','205'=>'حساب مقابل للتسويات اليدوية',
         '301'=>'رأس المال','302'=>'المسحوبات','303'=>'أرصدة افتتاحية','401'=>'المبيعات','402'=>'إيرادات أخرى','403'=>'فروق جرد دائنة',
         '501'=>'تكلفة البضاعة المباعة','502'=>'مصروفات تشغيل','503'=>'رواتب','504'=>'تالف وفروق جرد','505'=>'خصومات ممنوحة'
     ];
@@ -258,12 +258,12 @@ final class StoreOps
     }
 
 
-    public const PERMS=['refund'=>'مرتجعات المبيعات والمشتريات','discount'=>'خصم يدوي','reprice'=>'تغيير السعر','hold'=>'تعليق الفواتير واستعادتها','due'=>'البيع الآجل','adjust'=>'تسوية سريعة','fx'=>'تحصيل بعملة أجنبية','move'=>'نقل مخزون','expense_edit'=>'تعديل المصروفات وإلغاؤها'];
+    public const PERMS=['freight'=>'توزيع تكاليف النقل','freight_pay'=>'سند صرف النقل والمواصلات','refund'=>'مرتجعات المبيعات والمشتريات','discount'=>'خصم يدوي','reprice'=>'تغيير السعر','hold'=>'تعليق الفواتير واستعادتها','due'=>'البيع الآجل','adjust'=>'تسوية سريعة','fx'=>'تحصيل بعملة أجنبية','move'=>'نقل مخزون','expense_edit'=>'تعديل المصروفات وإلغاؤها'];
     public static function permit(int $actor,string $action): bool
     {
         if(model(Employee::class)->isAdmin($actor))return true;
         $r=self::one('SELECT allowed FROM @ppro_acl WHERE employee=? AND action_name=?',[$actor,$action]);
-        return isset($r['allowed'])?(bool)$r['allowed']:!in_array($action,['fx','move','expense_edit'],true);
+        return isset($r['allowed'])?(bool)$r['allowed']:!in_array($action,['fx','move','expense_edit','freight','freight_pay'],true);
     }
     public static function move(int $actor,int $item,int $src,int $dest,string $qty,string $note): void
     {
@@ -408,6 +408,7 @@ final class StoreOps
                 case 'journal':
                     $dr=$p['dr'];$cr=$p['cr'];
                     if(!isset(self::ACCOUNTS[$dr],self::ACCOUNTS[$cr])||$dr===$cr||!$note||$amount<=0)throw new DomainException('راجع المبلغ والبيان والحسابين.');
+                    if($dr==='206'||$cr==='206')throw new DomainException('استخدم حساب النقل والمواصلات في المشتريات.');
                     if($dr==='101'||$cr==='101')throw new DomainException('سجل النقد في شاشة الصندوق.');
                     self::entry($actor,'manual',0,$dr,$cr,$amount,$note);
                     $label='قيد يدوي';$detail=$note.' · '.$amount;break;
