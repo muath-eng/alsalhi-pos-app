@@ -35,6 +35,6 @@ return [
     'successful_adding'         => 'لقد تم إضافة المجموعة بنجاح',
     'successful_deleted'        => 'لقد تم حذف المجموعة بنجاح',
     'successful_updating'       => 'لقد تم تحديث بيانات المجموعة بنجاح',
-    'unit_price'                => '',
+    'unit_price'                => 'سعر الوحدة',
     'update'                    => 'تحديث بيانات مجموعة',
 ];

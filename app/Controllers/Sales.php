@@ -7,6 +7,8 @@ use App\Libraries\Email_lib;
 use App\Libraries\Sale_lib;
 use App\Libraries\Tax_lib;
 use App\Libraries\Token_lib;
+use App\Libraries\RegisterGuard;
+use App\Libraries\RegisterChoice;
 use App\Models\Customer;
 use App\Models\Customer_rewards;
 use App\Models\Dinner_table;
@@ -64,6 +66,67 @@ class Sales extends Secure_Controller
         $this->customer_rewards = model(Customer_rewards::class);
         $this->dinner_table = model(Dinner_table::class);
         $this->employee = model(Employee::class);
+    }
+
+
+    private function proAllowed(string $key):bool
+    {
+        return \App\Libraries\StoreOps::permit((int)$this->employee->get_logged_in_employee_info()->person_id,$key);
+    }
+
+    public function postBasket(): ResponseInterface|string
+    {
+        $lib=$this->sale_lib;
+        if($lib->get_mode()!=='sale'||$lib->get_sale_id()>0||$lib->getPayments()||!$this->proAllowed('hold'))
+            return $this->reload(['error'=>'التبديل للبيعات العادية غير المدفوعة فقط، ويتطلب صلاحية التعليق.']);
+        $next=(int)$this->request->getPost('slot');
+        $current=(int)($this->session->get('pro_slot')?:1);
+        if($next<1||$next>5||$next===$current)return $this->reload();
+        $slots=$this->session->get('pro_slots')??[];
+        $slots[$current]=[$lib->get_cart(),$lib->get_customer(),$lib->get_comment(),$lib->get_sale_location()];
+        $saved=$slots[$next]??null;
+        unset($slots[$next]);
+        $lib->clear_all();
+        if($saved){
+            $lib->set_cart($saved[0]);
+            if($saved[1]>0)$lib->set_customer($saved[1]);
+            $lib->set_comment($saved[2]);
+            if($saved[3])$lib->set_sale_location($saved[3]);
+        }
+        $this->session->set('pro_slots',$slots);
+        $this->session->set('pro_slot',$next);
+        return $this->reload();
+    }
+
+    public function postBulkDiscount(): ResponseInterface|string
+    {
+        $rate=trim((string)$this->request->getPost('percent'));
+        $lib=$this->sale_lib;
+        if(!$this->proAllowed('discount')||$lib->get_mode()!=='sale'||$lib->getPayments()||!preg_match('/^\d{1,3}(\.\d{1,2})?$/D',$rate)||$rate>100)
+            return $this->reload(['error'=>'راجع صلاحية الخصم والنسبة وأزل الدفعات قبل التعديل.']);
+        $cart=$lib->get_cart();
+        foreach($cart as $r)if(isset($r['ops_base'])||$r['item_type']==ITEM_AMOUNT_ENTRY)
+            return $this->reload(['error'=>'لا يمكن جمع خصم الفاتورة مع العروض أو الأصناف ذات المبلغ المفتوح.']);
+        foreach($cart as $line=>$r)$lib->edit_item((string)$line,(string)$r['description'],(string)$r['serialnumber'],(string)$r['quantity'],$rate,'0',(string)$r['price']);
+        return $this->reload();
+    }
+
+    public function postForeign(): ResponseInterface|string
+    {
+        $lib=$this->sale_lib;
+        $code=(string)$this->request->getPost('code');
+        $units=trim((string)$this->request->getPost('units'));
+        if(!$this->proAllowed('fx')||$lib->get_mode()!=='sale'||$this->registerIssue()!==''||!in_array($code,['USD','SAR'],true)||!preg_match('/^\d{1,8}(\.\d{1,2})?$/D',$units)||$units<=0)
+            return $this->reload(['error'=>'راجع صلاحية التحصيل والعملة والمبلغ والفاتورة.']);
+        $rate=\App\Libraries\StoreOps::one('SELECT rate FROM @pops_rates WHERE code=? ORDER BY id DESC LIMIT 1',[$code])['rate']??'0';
+        if($rate<=0||bccomp((string)$this->request->getPost('quoted'),$rate,6)!==0)
+            return $this->reload(['error'=>'تغير سعر التحويل. راجع السعر وأعد المحاولة.']);
+        $base=bcadd(bcmul($units,$rate,8),'0.005',2);
+        foreach($lib->getPayments() as $pay)if(str_starts_with($pay['payment_type'],"FX-$code-"))
+            return $this->reload(['error'=>'أدخل إجمالي الدفعة لهذه العملة مرة واحدة.']);
+        if($base<=0||bccomp($base,$lib->get_amount_due(),2)>0)return $this->reload(['error'=>'المقابل يتجاوز المستحق أو يقل عن أصغر مبلغ.']);
+        $lib->addPayment("FX-$code-$units-$rate",$base);
+        return $this->reload();
     }
 
     public function getIndex(): ResponseInterface|string
@@ -216,7 +279,21 @@ class Sales extends Secure_Controller
         }
         $suggestions = array_merge($suggestions, $this->item->get_search_suggestions($search, ['search_custom' => false, 'is_deleted' => false], true));
         $suggestions = array_merge($suggestions, $this->item_kit->get_search_suggestions($search));
+        if(ctype_digit((string)$search)){
+            $match=\App\Libraries\StoreOps::one('SELECT item_id,name,item_number FROM @pitems WHERE deleted=0 AND item_id=?',[(int)$search]);
+            if($match && $match['item_number'])$suggestions[]=['value'=>$match['item_id'],'label'=>'#'.$match['item_id'].' · '.$match['name']];
+        }
+        $pack=$this->item->get_package_barcode((string)$search);
+        if($pack)$suggestions[]=['byCode'=>true,'value'=>$search,'label'=>($pack['unit_type']==='pack'?'باكت':'كرتون').' · '.$search.' × '.$pack['quantity_multiplier']];
 
+        if ($this->sale_lib->get_mode()==='return') {
+            foreach ($suggestions as &$choice) {
+                if (is_array($choice) && isset($choice['value'],$choice['label']) && ctype_digit((string)$choice['value'])) {
+                    $choice['label'].=' · متاح للإرجاع '.max(0,(float)$this->sale->availableReturns((int)$choice['value'],(int)$this->sale_lib->get_sale_location()));
+                }
+            }
+            unset($choice);
+        }
         return $this->response->setJSON($suggestions);
     }
 
@@ -266,6 +343,8 @@ class Sales extends Secure_Controller
     public function postChangeMode(): ResponseInterface|string
     {
         $mode = $this->request->getPost('mode', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        if (($mode==='return')!==($this->sale_lib->get_mode()==='return') && $this->sale_lib->get_cart()) return $this->reload(['error'=>'أكمل العملية المفتوحة أو ألغها قبل التبديل بين البيع والمرتجع.']);
+        if ($mode!=='return'||!$this->sale_lib->get_cart())$this->session->remove('ops_original');
         $this->sale_lib->set_mode($mode);
 
         if ($mode == 'sale') {
@@ -403,10 +482,13 @@ class Sales extends Secure_Controller
      */
     public function postAddPayment(): ResponseInterface|string
     {
+        if (($issue=$this->registerIssue())!=='') return $this->reload();
         $data = [];
         $giftcard = model(Giftcard::class);
         $paymentType = $this->request->getPost('payment_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
+        if(is_string($paymentType)&&(str_starts_with($paymentType,'FX-')||($paymentType===lang('Sales.due')&&!$this->proAllowed('due'))))return $this->reload(['error'=>'طريقة الدفع غير متاحة.']);
+        if ($paymentType === lang('Sales.due') && $this->sale_lib->get_customer() <= 0) return $this->reload(['error'=>'اختر العميل أولًا للبيع الآجل.']);
         if (!is_string($paymentType) || $paymentType === '') {
             $data['error'] = lang('Sales.must_enter_numeric');
 
@@ -575,14 +657,94 @@ class Sales extends Secure_Controller
             }
         }
 
-        $item_id_or_number_or_item_kit_or_receipt = $this->request->getPost('item', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-        $this->token_lib->parse_barcode($quantity, $price, $item_id_or_number_or_item_kit_or_receipt);
-        $mode = $this->sale_lib->get_mode();
-        $quantity = ($mode == 'return') ? -$quantity : $quantity;
-        $item_location = $this->sale_lib->get_sale_location();
+        $lineUnit=null;
+        $byAmount=$this->request->getPost('market_unit')==='amount';
+        if(($byAmount||$this->request->getPost('sale_amount')!==null)&&!$this->request->getPost('picked_id'))
+            return $this->reload(['error'=>'اختر الصنف أولًا ثم أدخل المبلغ.']);
+        if($this->request->getPost('picked_id')){
+            try{
+                $selected=RegisterChoice::verify($this->request,false,(int)$this->sale_lib->get_sale_location());
+                $lineUnit=RegisterChoice::measure($this->request,$selected,$this->sale_lib->get_mode()==='sale');
+                if($byAmount){
+                    $needed=$lineUnit['base'];
+                    foreach($this->sale_lib->get_cart() as $line){
+                        if((int)$line['item_id']!==$selected['id']||(int)$line['item_location']!==(int)$this->sale_lib->get_sale_location())continue;
+                        if(bccomp((string)$line['price'],(string)$selected['price'],8)!==0||empty($line['by_weight']))
+                            throw new \DomainException('يوجد سطر للصنف بسعر أو وحدة مختلفة. راجع السلة قبل البيع بالمبلغ.');
+                        $needed=bcadd($needed,(string)$line['quantity'],3);
+                    }
+                    if($selected['tracked']&&bccomp($needed,(string)$selected['stock'],3)>0)
+                        throw new \DomainException('الرصيد غير كافٍ للوزن المطلوب مع الكمية في السلة. خفّض المبلغ أو راجع المخزون.');
+                }
+            }
+            catch(\DomainException $e){return $this->reload(['error'=>$e->getMessage()]);}
+            $unit=$lineUnit['unit'];
+            $item_id_or_number_or_item_kit_or_receipt=$selected['code'];
+            $mode=$this->sale_lib->get_mode();
+            $item_location=$this->sale_lib->get_sale_location();
+            $quantity=$mode==='return'?'-'.$lineUnit['base']:$lineUnit['base'];
+            $price=$byAmount?(string)$selected['price']:null;
+        }else{
+            $item_id_or_number_or_item_kit_or_receipt = $this->request->getPost('item', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+            $raw = trim((string)$this->request->getPost('item'));
+            $unit = (string)$this->request->getPost('market_unit');
+            $package = $this->item->get_package_barcode($raw);
+            $barcodeItem = $this->item->get_info_by_id_or_number($raw,false);
+            $count=\App\Libraries\StoreOps::digits((string)$this->request->getPost('unit_count'));
+            if($count==='')$count='1';
+            if(!in_array($unit,['','auto','piece','pack','carton','kg','gram','ton','mg'],true))
+                return $this->reload(['error'=>'وحدة غير معروفة.']);
+            if(in_array($unit,['kg','gram','ton','mg'],true))$count='1';
+            if(!preg_match('/^[1-9][0-9]{0,5}$/D',$count))return $this->reload(['error'=>'أدخل عددًا صحيحًا موجبًا للوحدات.']);
+            if(in_array($unit,['pack','carton'],true)){
+                $key=(int)($package['item_id']??$barcodeItem->item_id??0);
+                $package=$key?$this->item->get_package_barcode_for_item($key,$unit):null;
+                if(!$package)return $this->reload(['error'=>'عرّف الوحدة المختارة في بطاقة الصنف أولًا.']);
+            }
+            if($package && $unit!=='piece'){
+                $factor=(float)$package['quantity_multiplier'];
+                if($factor<2||$factor!==floor($factor)||$factor*(int)$count>999999999||$this->item->getInfo((int)$package['item_id'])->is_serialized)
+                    return $this->reload(['error'=>'راجع حجم العبوة أو العدد أو الرقم التسلسلي.']);
+            }
+            if($barcodeItem && $barcodeItem->is_serialized && (int)$count>1)return $this->reload(['error'=>'أدخل كل رقم تسلسلي منفردًا.']);
+            if ($package) {
+                $item_id_or_number_or_item_kit_or_receipt = $this->item->marketUnitCode((int)$package['item_id']);
+                if ($item_id_or_number_or_item_kit_or_receipt === '') return $this->reload(['error'=>'أضف باركود الحبة للصنف أولًا.']);
+                $carton = $unit !== 'piece';
+                $price = null;
+                $quantity = 1;
+                $quantity = $carton ? (int)$package['quantity_multiplier'] : 1;
+            } elseif ($barcodeItem && $raw!=='' && (string)$barcodeItem->item_number === $raw) {
+                $item_id_or_number_or_item_kit_or_receipt = $raw;
+                $quantity=1;
+                $price=null;
+            } else {
+                $this->token_lib->parse_barcode($quantity, $price, $item_id_or_number_or_item_kit_or_receipt);
+            }
 
+            if($package||$barcodeItem)$quantity=bcmul((string)$quantity,$count,3);
+            if(in_array($unit,['kg','gram','mg','ton'],true) && $barcodeItem &&
+                ($this->item->get_package_barcode_for_item((int)$barcodeItem->item_id,'pack') ||
+                 $this->item->get_package_barcode_for_item((int)$barcodeItem->item_id,'carton')))
+                return $this->reload(['error'=>'هذا الصنف معرّف بالعبوات. للوزن استخدم صنفًا مسعّرًا بالكيلو.']);
+            $mode = $this->sale_lib->get_mode();
+            $quantity = ($mode == 'return') ? -$quantity : $quantity;
+            $item_location = $this->sale_lib->get_sale_location();
+
+            if(in_array($unit,['kg','gram','ton','mg'],true)){
+                $weight=\App\Libraries\StoreOps::weight((string)$this->request->getPost('weight'),$unit);
+                if(!$barcodeItem||$package||$barcodeItem->is_serialized||$weight==='')return $this->reload(['error'=>'أدخل وزناً موجباً بالكيلو أو جرامات صحيحة.']);
+                $quantity=$mode==='return'?'-'.$weight:$weight;
+                $price=null;
+            }
+        }
         if ($mode == 'return' && $this->sale->isValidReceipt($item_id_or_number_or_item_kit_or_receipt)) {
-            $this->sale_lib->return_entire_sale($item_id_or_number_or_item_kit_or_receipt);
+            if ($this->sale_lib->get_cart()) return $this->reload(['error'=>'أفرغ السلة قبل تحميل فاتورة كاملة.']);
+            $source=(int)explode(' ',trim($item_id_or_number_or_item_kit_or_receipt))[1];
+            $doc=\App\Libraries\StoreOps::one('SELECT * FROM @psales WHERE sale_id=? AND sale_status=? AND sale_type IN (?,?)',[$source,COMPLETED,SALE_TYPE_POS,SALE_TYPE_INVOICE]);
+            if(!$doc)return $this->reload(['error'=>'حدد فاتورة بيع مكتملة.']);
+            $this->session->set('ops_original',$source);
+            $this->sale_lib->return_entire_sale('POS '.$source);
         } elseif ($this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
             // Add kit item to order if one is assigned
             $pieces = explode(' ', $item_id_or_number_or_item_kit_or_receipt);
@@ -623,6 +785,14 @@ class Sales extends Secure_Controller
             if ($item_id_or_number_or_item_kit_or_receipt == '' || !$this->sale_lib->add_item($item_id_or_number_or_item_kit_or_receipt, $item_location, $quantity, $discount, $discount_type, PRICE_MODE_STANDARD, null, null, $price)) {
                 $data['error'] = lang('Sales.unable_to_add_item');
             } else {
+                if(!empty($lineUnit['weighted'])){
+                    $basket=$this->sale_lib->get_cart();
+                    foreach($basket as $key=>$r){
+                        if((int)$r['item_id']===(int)$selected['id']&&(int)$r['item_location']===(int)$item_location)
+                            $basket[$key]['by_weight']=true;
+                    }
+                    $this->sale_lib->set_cart($basket);
+                }
                 $data['warning'] = $this->sale_lib->out_of_stock($item_id_or_number_or_item_kit_or_receipt, $item_location);
             }
         }
@@ -661,13 +831,18 @@ class Sales extends Secure_Controller
             $serialnumber = $this->request->getPost('serialnumber', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $price = parse_decimals($this->request->getPost('price'));
             $price = $price !== false ? number_format((float) $price, totals_decimals(), '.', '') : $price;
-            $quantity = parse_decimals($this->request->getPost('quantity'));
+            $quantity = parse_quantity($this->request->getPost('quantity'));
+            $row=$this->sale_lib->get_cart()[$line]??null;
+            if(!$row||$quantity===false||$quantity==0)return $this->reload(['error'=>'راجع كمية الصنف.']);
+            if(empty($row['by_weight']) && (float)$quantity!==floor((float)$quantity) && ($this->item->get_package_barcode_for_item((int)$row['item_id'],'pack')||$this->item->get_package_barcode_for_item((int)$row['item_id'],'carton')))
+                return $this->reload(['error'=>'أدخل عدد حبات صحيحًا للصنف المعبأ.']);
             $discount_type = $this->request->getPost('discount_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $discount = $discount_type
                 ? parse_quantity($this->request->getPost('discount'))
                 : parse_decimals($this->request->getPost('discount'));
             $discount = $discount ?: 0;
 
+            if ($this->sale_lib->get_mode()==='return') $quantity=-abs((float)$quantity);
             // Return mode legitimately uses negative quantities for refunds
             if ($this->sale_lib->get_mode() != 'return' && $quantity < 0) {
                 $data['error'] = lang('Sales.negative_quantity_invalid');
@@ -688,6 +863,8 @@ class Sales extends Secure_Controller
 
             // sales_change_price grant is enforced server-side here; the UI-only "change_price" flag must not be trusted
             $current_price = $this->sale_lib->get_cart()[$line]['price'] ?? null;
+            $before=$this->sale_lib->get_cart()[$line]??null;
+            if($before&&(!$this->proAllowed('discount')&&(bccomp((string)$before['discount'],(string)$discount,3)!==0||($discount_type!==null&&(int)$discount_type!==(int)$before['discount_type']))||!$this->proAllowed('reprice')&&bccomp((string)$price,(string)$current_price,$precision)!==0))return $this->reload(['error'=>'لا تملك صلاحية تعديل السعر أو الخصم.']);
             $employeeId = $this->employee->get_logged_in_employee_info()->person_id;
             if ($current_price !== null && bccomp((string)$price, (string)$current_price, $precision) != 0 && !$this->employee->has_grant('sales_change_price', $employeeId)) {
                 $data['error'] = lang('Sales.not_authorized');
@@ -756,6 +933,9 @@ class Sales extends Secure_Controller
      */
     public function postComplete(): string
     {
+        $guard=RegisterGuard::prepare(false,$this->sale_lib,$this->request->getPost('checkout_key'));
+        if($guard!=='')return $this->reload(['error'=>$guard]);
+        if (($issue=$this->registerIssue())!=='') return $this->reload(['error'=>$issue]);
         $saleId = $this->sale_lib->get_sale_id();
         $data = [];
         $data['dinner_table'] = $this->sale_lib->get_dinner_table();
@@ -805,6 +985,7 @@ class Sales extends Secure_Controller
         $data['taxes'] = $taxDetails[0];
         $data['discount'] = $this->sale_lib->get_discount();
         $data['payments'] = $this->sale_lib->getPayments();
+        if (isset($data['payments'][lang('Sales.due')]) && $customerId <= 0) return $this->reload(['error'=>'اختر عميلًا لتسجيل الدين.']);
 
         // Returns 'subtotal', 'total', 'cash_total', 'payment_total', 'amount_due', 'cash_amount_due', 'payments_cover_total'
         $totals = $this->sale_lib->get_totals($taxDetails[0]);
@@ -893,6 +1074,8 @@ class Sales extends Secure_Controller
 
                 // Save the data to the sales table
                 $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+            if(RegisterGuard::error()!=='')return $this->reload(['error'=>RegisterGuard::error()]);
+                if ($data['sale_id_num']===INSUFFICIENT_STOCK) return $this->reload(['error'=>'تغيرت الكميات أثناء الحفظ. راجع الرصيد قبل المحاولة مجدداً.']);
                 $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
                 // Resort and filter cart lines for printing
@@ -909,7 +1092,7 @@ class Sales extends Secure_Controller
                     return $this->reload($data);
                 } else {
                     $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
-                    $this->sale_lib->clear_all();
+                    RegisterGuard::finish(false);$this->session->remove('ops_original'); $this->sale_lib->clear_all();
                     return view('sales/' . $invoiceView, $data);
                 }
             }
@@ -937,6 +1120,8 @@ class Sales extends Secure_Controller
                 $saleType = SALE_TYPE_WORK_ORDER;
 
                 $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+            if(RegisterGuard::error()!=='')return $this->reload(['error'=>RegisterGuard::error()]);
+                if ($data['sale_id_num']===INSUFFICIENT_STOCK) return $this->reload(['error'=>'تغيرت الكميات أثناء الحفظ. راجع الرصيد قبل المحاولة مجدداً.']);
 
                 if ($data['sale_id_num'] === INSUFFICIENT_GIFTCARD_BALANCE) {
                     $data['error_message'] = lang('Sales.insufficient_giftcard_balance');
@@ -955,7 +1140,7 @@ class Sales extends Secure_Controller
 
                 $data['barcode'] = null;
 
-                $this->sale_lib->clear_all();
+                RegisterGuard::finish(false);$this->session->remove('ops_original'); $this->sale_lib->clear_all();
                 return view('sales/work_order', $data);
             }
         } elseif ($this->sale_lib->is_quote_mode()) {
@@ -977,6 +1162,8 @@ class Sales extends Secure_Controller
                 $saleType = SALE_TYPE_QUOTE;
 
                 $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+            if(RegisterGuard::error()!=='')return $this->reload(['error'=>RegisterGuard::error()]);
+                if ($data['sale_id_num']===INSUFFICIENT_STOCK) return $this->reload(['error'=>'تغيرت الكميات أثناء الحفظ. راجع الرصيد قبل المحاولة مجدداً.']);
 
                 if ($data['sale_id_num'] === INSUFFICIENT_GIFTCARD_BALANCE) {
                     $data['error_message'] = lang('Sales.insufficient_giftcard_balance');
@@ -994,7 +1181,7 @@ class Sales extends Secure_Controller
                 $data['cart'] = $this->sale_lib->sortAndFilterCart($data['cart']);
                 $data['barcode'] = null;
 
-                $this->sale_lib->clear_all();
+                RegisterGuard::finish(false);$this->session->remove('ops_original'); $this->sale_lib->clear_all();
                 return view('sales/quote', $data);
             }
         } else {
@@ -1007,6 +1194,8 @@ class Sales extends Secure_Controller
             }
 
             $data['sale_id_num'] = $this->sale->save_value($saleId, $data['sale_status'], $data['cart'], $customerId, $employeeId, $data['comments'], $invoiceNumber, $workOrderNumber, $quoteNumber, $saleType, $data['payments'], $data['dinner_table'], $taxDetails);
+            if(RegisterGuard::error()!=='')return $this->reload(['error'=>RegisterGuard::error()]);
+                if ($data['sale_id_num']===INSUFFICIENT_STOCK) return $this->reload(['error'=>'تغيرت الكميات أثناء الحفظ. راجع الرصيد قبل المحاولة مجدداً.']);
 
             $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
@@ -1031,7 +1220,7 @@ class Sales extends Secure_Controller
                 }
                 $data['receipt_template_view'] = $receiptTemplate;
 
-                $this->sale_lib->clear_all();
+                RegisterGuard::finish(false);$this->session->remove('ops_original'); $this->sale_lib->clear_all();
                 return view('sales/receipt', $data);
             }
         }
@@ -1089,7 +1278,7 @@ class Sales extends Secure_Controller
             $message = lang($result ? "Sales." . $type . "_sent" : "Sales." . $type . "_unsent") . ' ' . $to;
         }
 
-        $this->sale_lib->clear_all();
+        $this->session->remove('ops_original'); $this->sale_lib->clear_all();
 
         return $this->response->setJSON(['success' => $result, 'message' => $message, 'id' => $saleId]);
     }
@@ -1129,7 +1318,7 @@ class Sales extends Secure_Controller
             $message = lang($result ? 'Sales.receipt_sent' : 'Sales.receipt_unsent') . ' ' . $to;
         }
 
-        $this->sale_lib->clear_all();
+        $this->session->remove('ops_original'); $this->sale_lib->clear_all();
 
         return $this->response->setJSON(['success' => $result, 'message' => $message, 'id' => $saleId]);
     }
@@ -1208,7 +1397,7 @@ class Sales extends Secure_Controller
      */
     private function _load_sale_data($saleId): array
     {
-        $this->sale_lib->clear_all();
+        $this->session->remove('ops_original'); $this->sale_lib->clear_all();
         $cash_rounding = $this->sale_lib->reset_cash_rounding();
         $data['cash_rounding'] = $cash_rounding;
 
@@ -1347,6 +1536,20 @@ class Sales extends Secure_Controller
         // cash_rounding indicates only that the site is configured for cash rounding
         $data['cash_rounding'] = $cash_rounding;
 
+        if(in_array($this->sale_lib->get_mode(),['sale','sale_invoice'],true)){
+            $cart=$this->sale_lib->get_cart();
+            foreach($cart as $line=>$r){
+                $base=$r['ops_base']??$r['price'];
+                $offer=\App\Libraries\StoreOps::one('SELECT price FROM @pops_offers WHERE item=? AND minimum<=? AND ? BETWEEN starts AND ends',[$r['item_id'],$r['quantity'],date('Y-m-d')]);
+                $auto=$offer && (float)$r['discount']===0.0 && (float)$offer['price']<(float)$base;
+                if(!$auto&&!isset($r['ops_base']))continue;
+                $price=$auto?$offer['price']:$base;
+                $this->sale_lib->edit_item((string)$line,(string)$r['description'],(string)$r['serialnumber'],(string)$r['quantity'],(string)$r['discount'],(string)$r['discount_type'],(string)$price);
+                $updated=$this->sale_lib->get_cart();
+                if($auto)$updated[$line]['ops_base']=$base;else unset($updated[$line]['ops_base']);
+                $this->sale_lib->set_cart($updated);
+            }
+        }
         $data['cart'] = $this->sale_lib->get_cart();
         $customer_info = $this->_load_customer_data($this->sale_lib->get_customer(), $data, true);
 
@@ -1402,6 +1605,9 @@ class Sales extends Secure_Controller
             $data['payment_options'] = $this->sale->get_payment_options();
         }
 
+        $data['payment_options'][lang('Sales.bank_transfer')]=lang('Sales.bank_transfer');
+        $data['payment_options'][lang('Sales.wallet')]='محفظة إلكترونية';
+        if ($this->sale_lib->get_customer() > 0) $data['payment_options'][lang('Sales.due')] = 'آجل على حساب العميل';
         $data['reference_code_payment_types'] = get_reference_code_payment_types();
 
         $data['items_module_allowed'] = $this->employee->has_grant('items', $this->employee->get_logged_in_employee_info()->person_id);
@@ -1442,6 +1648,9 @@ class Sales extends Secure_Controller
             $data['customer_required'] = lang('Sales.customer_optional');
         }
 
+        $data['registerIssue']=$this->registerIssue();
+        if ($data['registerIssue']!=='' || $data['mode']==='return') unset($data['warning']);
+        $data['checkoutKey']=RegisterGuard::issue(false,$this->sale_lib);
         return view("sales/register", $data);
     }
 
@@ -1454,6 +1663,7 @@ class Sales extends Secure_Controller
      */
     public function getReceipt(int $saleId): string|ResponseInterface
     {
+        if($this->sale_lib->get_cart()||$this->sale_lib->getPayments())return $this->reload(['error'=>'انتقل لسلة فارغة قبل إعادة الطباعة.']);
         $personId = $this->session->get('person_id');
 
         if (!$this->employee->has_grant('reports_sales', $personId)) {
@@ -1461,7 +1671,7 @@ class Sales extends Secure_Controller
         }
 
         $data = $this->_load_sale_data($saleId);
-        $this->sale_lib->clear_all();
+        $this->session->remove('ops_original'); $this->sale_lib->clear_all();
 
         return view('sales/receipt', $data);
     }
@@ -1482,7 +1692,7 @@ class Sales extends Secure_Controller
         }
 
         $data = $this->_load_sale_data($saleId);
-        $this->sale_lib->clear_all();
+        $this->session->remove('ops_original'); $this->sale_lib->clear_all();
 
         return view('sales/' . $data['invoice_view'], $data);
     }
@@ -1564,6 +1774,7 @@ class Sales extends Secure_Controller
         } else {
             $saleIds = $saleId == NEW_ENTRY ? $this->request->getPost('ids', FILTER_SANITIZE_NUMBER_INT) : [$saleId];
 
+            if(\App\Libraries\ReturnDesk::linked(false,(array)$saleIds))return $this->response->setJSON(['success'=>false,'message'=>'هذه الفاتورة مرتبطة بمرتجع معتمد. لا يمكن تعديلها أو حذفها.']);
             if ($this->sale->delete_list($saleIds, $employeeId, $updateInventory)) {
                 return $this->response->setJSON([
                     'success' => true,
@@ -1612,6 +1823,7 @@ class Sales extends Secure_Controller
      */
     public function postSave(int $saleId = NEW_ENTRY): ResponseInterface
     {
+        if(\App\Libraries\ReturnDesk::linked(false,(array)$saleId))return $this->response->setJSON(['success'=>false,'message'=>'هذه الفاتورة مرتبطة بمرتجع معتمد. لا يمكن تعديلها أو حذفها.']);
         $personId = $this->session->get('person_id');
 
         if (!$this->employee->has_grant('reports_sales', $personId)) {
@@ -1762,7 +1974,7 @@ class Sales extends Secure_Controller
             $this->sale_lib->remove_temp_items();
         }
 
-        $this->sale_lib->clear_all();
+        $this->session->remove('ops_original'); $this->sale_lib->clear_all();
         return $this->reload();
     }
 
@@ -1775,7 +1987,7 @@ class Sales extends Secure_Controller
     public function getDiscardSuspendedSale(): ResponseInterface|string
     {
         $suspended_id = $this->sale_lib->get_suspended_id();
-        $this->sale_lib->clear_all();
+        $this->session->remove('ops_original'); $this->sale_lib->clear_all();
         $this->sale->delete_suspended_sale($suspended_id);
         return $this->reload();
     }
@@ -1790,6 +2002,9 @@ class Sales extends Secure_Controller
      */
     public function postSuspend(): ResponseInterface|string
     {
+        if(!$this->proAllowed('hold'))return $this->reload(['error'=>'لا تملك صلاحية التعليق.']);
+        if($this->sale_lib->get_mode()==='return')return $this->reload(['error'=>'أكمل المرتجع أو ألغِه قبل التعليق.']);
+        foreach($this->sale_lib->getPayments() as $p)if(str_starts_with($p['payment_type'],'FX-'))return $this->reload(['error'=>'أزل دفعات العملة قبل التعليق.']);
         $saleId = $this->sale_lib->get_sale_id();
         $dinner_table = $this->sale_lib->get_dinner_table();
         $cart = $this->sale_lib->get_cart();
@@ -1819,10 +2034,10 @@ class Sales extends Secure_Controller
             $data['error'] = lang('Sales.insufficient_reward_points');
         } elseif ($saleIdNum === NEW_ENTRY) {
             $data['error'] = lang('Sales.unsuccessfully_suspended_sale');
-            $this->sale_lib->clear_all();
+            $this->session->remove('ops_original'); $this->sale_lib->clear_all();
         } else {
             $data['success'] = lang('Sales.successfully_suspended_sale');
-            $this->sale_lib->clear_all();
+            $this->session->remove('ops_original'); $this->sale_lib->clear_all();
         }
 
         return $this->reload($data);
@@ -1849,6 +2064,8 @@ class Sales extends Secure_Controller
      */
     public function postUnsuspend(): ResponseInterface|string
     {
+        if(!$this->proAllowed('hold'))return $this->reload(['error'=>'لا تملك صلاحية التعليق.']);
+        if($this->sale_lib->get_cart()||$this->sale_lib->getPayments())return $this->reload(['error'=>'انتقل إلى سلة فارغة أولاً.']);
         $personId = $this->session->get('person_id');
 
         if (!$this->employee->has_grant('reports_sales', $personId)) {
@@ -1859,7 +2076,7 @@ class Sales extends Secure_Controller
         $saleId = $this->request->getPost('suspended_sale_id', FILTER_SANITIZE_NUMBER_INT);
 
         if ($saleId > 0 && $this->sale->getSaleStatus($saleId) == SUSPENDED) {
-            $this->sale_lib->clear_all();
+            $this->session->remove('ops_original'); $this->sale_lib->clear_all();
             $this->sale_lib->copy_entire_sale($saleId);
         }
 
@@ -2003,5 +2220,50 @@ class Sales extends Secure_Controller
 
         return null;
     }
+
+    private function registerIssue(): string
+    {
+        $mode=$this->sale_lib->get_mode();
+        if(in_array($mode,['sale_quote','sale_work_order'],true))return '';
+        $actor=(int)$this->employee->get_logged_in_employee_info()->person_id;
+        $issue=\App\Libraries\StoreOps::policy($this->sale_lib->get_cart(),$mode==='return',$actor);
+        if($issue!=='')return $issue;
+        foreach($this->sale_lib->getPayments() as $payment){
+            if($payment['payment_type']===lang('Sales.due')){
+                if(!$this->proAllowed('due'))return 'لا تملك صلاحية البيع الآجل.';
+                $issue=\App\Libraries\StoreOps::credit((int)$this->sale_lib->get_customer(),(string)$payment['payment_amount']);
+                if($issue!=='')return $issue;
+            }
+        }
+        return $this->sale->checkRegister($this->sale_lib->get_cart(),$mode==='return');
+    }
+
+
+
+    public function postReturnsdesk(): ResponseInterface
+    {
+        $res=$this->response->noCache();
+        if(!$this->request->isAJAX()||$this->request->getMethod()!=='POST'||$this->request->getHeaderLine('Sec-Fetch-Site')==='cross-site'){
+            return $res->setStatusCode(403)->setJSON(['ok'=>false,'message'=>'طلب غير مسموح.']);
+        }
+        try{
+            $params=[];
+            foreach(['op','q','offset','id','rows','token','method'] as $field){
+                $value=$this->request->getPost($field);
+                if($value!==null&&(!is_string($value)||strlen($value)>160000))throw new \DomainException('قيمة غير صالحة.');
+                if($value!==null)$params[$field]=$value;
+            }
+            $desk=new \App\Libraries\ReturnDesk(false,(int)$this->session->get('person_id'),(int)$this->sale_lib->get_sale_location());
+            return $res->setJSON(['ok'=>true,'data'=>$desk->handle($params)]);
+        }catch(\DomainException $e){return $res->setJSON(['ok'=>false,'message'=>$e->getMessage()]);}
+        catch(\Throwable $e){
+            log_message('error','Return desk: '.$e->getMessage());
+            return $res->setJSON(['ok'=>false,'message'=>'تعذرت العملية. راجع صلاحية المخزن والفترة المحاسبية وسجل الحركات قبل المحاولة مجددًا.']);
+        }
+    }
+
+    public function postUnitinfo(): ResponseInterface
+    {
+        return RegisterChoice::response($this->response,$this->request,false,(int)$this->sale_lib->get_sale_location());
+    }
 }
-# trigger-ci

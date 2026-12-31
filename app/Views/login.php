@@ -11,20 +11,22 @@
  */
 
 use Config\Services;
+use App\Libraries\StoreBrand;
+require_once __DIR__.'/../Libraries/StoreBrand.php';
 
 $request = Services::request();
 ?>
 
 <!doctype html>
-<html lang="<?= current_language_code() ?>">
+<html lang="<?= current_language_code() ?>" dir="<?= str_starts_with(current_language_code(), 'ar') ? 'rtl' : 'ltr' ?>">
 
 <head>
     <meta charset="utf-8">
     <base href="<?= base_url() ?>">
-    <title><?= esc($config['company']) . ' | OSPOS | ' . esc(lang('Login.login')) ?></title>
+    <title><?= esc(StoreBrand::name($config)) . ' | ' . esc(lang('Login.login')) ?></title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
-    <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico">
+    <link rel="icon" href="<?= esc(StoreBrand::image($config), 'attr') ?>">
     <?php
     $theme = (empty($config['theme'])
         || 'paper' == $config['theme']
@@ -34,22 +36,58 @@ $request = Services::request();
     ?>
     <link rel="stylesheet" href="resources/bootswatch5/<?= esc($theme, 'attr') ?>/bootstrap.min.css">
     <link rel="stylesheet" href="css/login.css">
-    <meta name="theme-color" content="#2c3e50">
+    <meta name="theme-color" content="#372117">
+<style>
+html[dir=rtl] body{font-family:Tahoma,"Segoe UI",Arial,sans-serif;direction:rtl}
+html[dir=rtl] :is(input,button,select,textarea,.btn,.modal-title,.dropdown-menu,.popover,.tooltip,.bootstrap-table){font-family:inherit}
+html[dir=rtl] :is(.dropdown-menu,.modal-body,.panel-body,.form-control:not([type=number]),th:not([style*="text-align"]),.ui-autocomplete,.list-group-item){text-align:right}
+html[dir=rtl] :is(input[type=email],input[type=tel],input[type=number],input[type=date],input[type=time],input[type=url],#barcode,.barcode,code,pre,#liveclock){direction:ltr;unicode-bidi:isolate}
+html[dir=rtl] .modal-header .close{float:left}
+html[dir=rtl] .modal-footer{text-align:left}
+html[dir=rtl] .modal-footer .btn+.btn{margin-right:5px}
+html[dir=rtl] :is(.checkbox,.radio) label{padding-left:0;padding-right:22px}
+html[dir=rtl] :is(.checkbox,.radio) input{margin-left:0;margin-right:-20px}
+html[dir=rtl] .navbar-nav>li>a{padding-inline:8px;white-space:normal}
+html[dir=rtl] .input-group{direction:rtl}
+html[dir=rtl] .dropdown-menu:not(.dropdown-menu-left){right:0;left:auto}
+html[dir=rtl] .table-responsive{overflow-x:auto}
+html[dir=rtl] :is(.datepicker,.daterangepicker,.chartist,.ct-chart,.pagination){direction:ltr}
+@media(min-width:768px){html[dir=rtl] .navbar-nav>li,html[dir=rtl] .form-group>[class*="col-"],html[dir=rtl] .modal-body .row>[class*="col-"]{float:right}html[dir=rtl] .form-horizontal .control-label{text-align:left}}
+@media(max-width:767px){html[dir=rtl] .modal-dialog{max-width:calc(100vw - 20px)}html[dir=rtl] .nav-tabs>li{float:right}}
+</style>
+<script>
+try{localStorage.setItem('alsalhi-login-screen',Date.now().toString())}catch(e){}
+</script>
+<style>
+body.bg-secondary-subtle{background:radial-gradient(ellipse at 50% 10%,#fffdf7,#f5efe5 66%,#efe6d8)!important;color:#352319}
+body main{padding:clamp(12px,3vh,36px) 0}
+main .container-login.container-fluid{display:flex!important;flex-direction:column!important;padding:0!important;min-height:0;width:min(460px,calc(100% - 32px));max-width:460px;overflow:hidden;border:1px solid #ded1bd;border-radius:18px!important;box-shadow:0 15px 44px #5129021f!important;background:white!important;margin:0 auto!important}
+.container-login .box-logo,.container-login .box-login{width:100%}
+.container-login .dh-welcome{display:block;width:100%;height:auto;aspect-ratio:1100/460;object-fit:contain}
+.container-login .box-login{padding:22px clamp(18px,6vw,34px) 27px!important}
+#form-heading{color:#452716;font-size:1.32rem;font-weight:700}
+#login-fields :is(label,input){font-size:16px}
+html[dir=rtl] #login-fields .form-floating>label{left:auto;right:0;transform-origin:100% 0}
+#login-fields .form-control:focus{box-shadow:0 0 0 3px #ca973d33;border-color:#b07c2c}
+#login-form #submit-button{background:#4c2817;color:#fff6e1;border:1px solid #4c2817;border-radius:9px;font-weight:bold;font-size:17px;min-height:45px}
+#login-form #submit-button:hover{background:#683918}
+#login-form #submit-button:focus-visible{outline:3px solid #cc9645;outline-offset:2px}
+body footer .footer.container-fluid{background:none!important;box-shadow:none!important;font-size:12px;color:#796450;padding:8px!important;margin-bottom:12px!important}
+body footer .footer .text-primary{color:#876139!important}
+@media (max-height:650px) and (min-width:768px){
+ main .container-login.container-fluid{max-width:880px;width:94%;flex-direction:row!important}
+ .container-login .box-logo{display:flex;align-items:center;background:#260f05;width:55%}
+ .container-login .box-login{width:45%;padding:22px!important}
+}
+
+</style>
 </head>
 
 <body class="bg-secondary-subtle d-flex flex-column">
     <main class="d-flex justify-content-around align-items-center flex-grow-1">
         <div class="container-login container-fluid d-flex flex-column flex-md-row bg-body shadow rounded m-3 p-4 p-md-0">
-            <div class="box-logo d-flex flex-column justify-content-center align-items-center border-end border-secondary-subtle px-4 pb-3 p-md-4">
-                <?php if (isset($config['company_logo']) && !empty($config['company_logo'])): ?>
-                    <img class="logo w-100" src="<?= base_url('uploads/' . esc($config['company_logo'], 'url')) ?>" alt="<?= esc(lang('Common.logo') . '&nbsp;' . $config['company']) ?>">
-                <?php else: ?>
-                    <svg class="logo text-primary" role="img" viewBox="0 0 308.57998 308.57997" xmlns="http://www.w3.org/2000/svg">
-                        <title><?= 'Open Source Point of Sale ' . lang('Common.logo') ?></title>
-                        <circle cx="154.28999" cy="154.28999" r="154.28999" fill="currentColor" />
-                        <path fill="#fff" d="M154.88998 145.66999c-.03-1.26-.03-3.29.19-4.29 4.6-11.1 15.57-18.82 28.3-18.82h.41v58.3c0 .12-.03.78-.04.9-.54 16.46-14.01 29.7-30.59 29.7v27.08c21 0 39.17-11.27 49.29-28.07l.07-.11c2.9.45 5.86.75 8.9.75 31.95 0 57.81-26 57.81-57.81 0-30.87-24.37-56.46-55.1-57.81h-30.74c-17.18 0-32.61 7.64-43.22 19.63-10.59-11.92-25.86-19.59-43.02-19.59-31.86 0-57.77 25.91-57.77 57.77 0 31.86 25.91 57.77 57.77 57.77 31.86 0 57.77-25.91 57.77-57.77v-3.68c-.01.01-.02-3.31-.03-3.95zm-57.75 38.33c-16.92 0-30.69-13.77-30.69-30.69s13.77-30.69 30.69-30.69 30.69 13.77 30.69 30.69-13.77 30.69-30.69 30.69zm142.96-19.87c-4.33 11.64-15.57 19.9-28.7 19.9h-.54v-61.47h.54c13.13 0 24.37 8.26 28.7 19.9 1.35 3.25 2.03 6.91 2.03 10.83s-.67 7.59-2.03 10.84z" />
-                    </svg>
-                <?php endif; ?>
+            <div class="box-logo">
+                <img class="dh-welcome" src="<?= esc(StoreBrand::image($config, true), 'attr') ?>" width="1100" height="460" alt="<?= esc(StoreBrand::name($config), 'attr') ?>">
             </div>
             <section class="box-login d-flex flex-column justify-content-center align-items-center p-md-4">
                 <?= form_open('login', ['id' => 'login-form']) ?>
@@ -60,7 +98,7 @@ $request = Services::request();
                     <?php elseif (!$isLatest): ?>
                         <?= lang('Login.migration_required') ?>
                     <?php else: ?>
-                        <?= lang('Login.welcome', ['OSPOS']) ?>
+                        تسجيل الدخول
                     <?php endif; ?>
                 </h3>
 
@@ -100,7 +138,7 @@ $request = Services::request();
                 </div>
 
                 <div id="migration-error" class="alert alert-danger d-none mt-3" role="alert">
-                    <strong>Error:</strong> <span id="migration-error-message"></span>
+                    <strong>تعذّر إكمال التحديث</strong> <span id="migration-error-message"></span>
                 </div>
 
                 <div id="login-fields" class="w-100<?= $isNewInstall ? ' d-none' : '' ?>">
@@ -171,9 +209,11 @@ $request = Services::request();
 
     <?php if (ENVIRONMENT == 'development' || get_cookie('debug') == 'true' || $request->getGet('debug') == 'true') : ?>
         <!-- inject:login:debug:js -->
+        <script src="resources/js/jquery-12e87d2f3a.js"></script>
         <!-- endinject -->
     <?php else : ?>
         <!-- inject:login:prod:js -->
+        <script src="resources/jquery-2c872dbe60.min.js"></script>
         <!-- endinject -->
     <?php endif; ?>
     <script>
@@ -186,7 +226,7 @@ $request = Services::request();
             migrateUrl: '<?= site_url('migrate') ?>',
             loginUrl: '<?= site_url('login') ?>',
             i18n: {
-                welcome: <?= json_encode(lang('Login.welcome', ['OSPOS'])) ?>,
+                welcome: <?= json_encode('تسجيل الدخول') ?>,
                 initialize: <?= json_encode(lang('Login.initialize')) ?>,
                 initializationRequired: <?= json_encode(lang('Login.initialization_required')) ?>,
                 initializationMessage: <?= json_encode(lang('Login.initialization_message')) ?>,

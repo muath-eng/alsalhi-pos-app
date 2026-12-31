@@ -638,6 +638,12 @@ class Item extends Model
         return $empty_obj;
     }
 
+    public function marketUnitCode(int $id): string
+    {
+        $row=$this->db->table('items')->select('item_number')->where('item_id',$id)->where('deleted',0)->get()->getRowArray();
+        return (string)($row['item_number'] ?? '');
+    }
+
     /** Retrieve the carton barcode assigned to an active item. */
     public function get_package_barcode(string $barcode): ?array
     {
@@ -653,11 +659,11 @@ class Item extends Model
     }
 
     /** Retrieve the optional carton barcode for an item form. */
-    public function get_package_barcode_for_item(int $itemId): ?array
+    public function get_package_barcode_for_item(int $itemId,string $unit='carton'): ?array
     {
         $row = $this->db->table('item_barcodes')
             ->where('item_id', $itemId)
-            ->where('unit_type', 'carton')
+            ->where('unit_type', $unit)
             ->get()
             ->getRowArray();
 
@@ -685,27 +691,27 @@ class Item extends Model
     }
 
     /** Save or remove the carton barcode for an item. Caller owns the transaction. */
-    public function save_package_barcode(int $itemId, string $barcode, float $multiplier, ?float $purchasePrice): bool
+    public function save_package_barcode(int $itemId, string $barcode, float $multiplier, ?float $purchasePrice,string $unit='carton'): bool
     {
         $builder = $this->db->table('item_barcodes');
-        $existing = $builder->where('item_id', $itemId)->where('unit_type', 'carton')->get()->getRowArray();
+        $existing = $builder->where('item_id', $itemId)->where('unit_type', $unit)->get()->getRowArray();
 
         if ($barcode === '') {
             return $existing
-                ? $this->db->table('item_barcodes')->where('item_id', $itemId)->where('unit_type', 'carton')->delete()
+                ? $this->db->table('item_barcodes')->where('item_id', $itemId)->where('unit_type', $unit)->delete()
                 : true;
         }
 
         $data = [
             'item_id' => $itemId,
             'barcode' => $barcode,
-            'unit_type' => 'carton',
+            'unit_type' => $unit,
             'quantity_multiplier' => $multiplier,
             'purchase_price' => $purchasePrice
         ];
 
         if ($existing) {
-            return $this->db->table('item_barcodes')->where('item_id', $itemId)->where('unit_type', 'carton')->update($data);
+            return $this->db->table('item_barcodes')->where('item_id', $itemId)->where('unit_type', $unit)->update($data);
         }
 
         return $this->db->table('item_barcodes')->insert($data);
@@ -732,6 +738,7 @@ class Item extends Model
             $builder->where('items.deleted', 0);
         }
 
+        $builder->orderBy('CASE WHEN item_number = ' . $this->db->escape((string)$itemId) . ' THEN 0 ELSE 1 END', 'ASC', false);
         // Limit to only 1 so there is a result in case two are returned
         // due to barcode and item_id clash
         $builder->limit(1);
@@ -1497,8 +1504,10 @@ class Item extends Model
         $oldTotalQuantity = $builder->get()->getRow()->quantity;
 
         $totalQuantity = $oldTotalQuantity + $itemsReceived;
+        if ($totalQuantity <= 0) return true;
         $averagePrice = bcdiv(bcadd(bcmul((string)$itemsReceived, (string)$newPrice), bcmul((string)$oldTotalQuantity, (string)$oldPrice)), (string)$totalQuantity);
 
+        if ($averagePrice < 0) return true;
         $data = ['cost_price' => $averagePrice];
 
         return $this->save_value($data, $itemId);

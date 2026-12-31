@@ -469,6 +469,7 @@ class Items extends Secure_Controller
         );
 
         $data['item_info'] = $item_info;
+        $data['inner_pack'] = $item_id === NEW_ENTRY ? null : $this->item->get_package_barcode_for_item((int)$item_id,'pack');
         $data['package_barcode'] = $item_id === NEW_ENTRY ? null : $this->item->get_package_barcode_for_item((int) $item_id);
 
         $suppliers = ['' => lang('Items.none')];
@@ -864,7 +865,22 @@ class Items extends Secure_Controller
      */
     public function postSave(int $itemId = NEW_ENTRY): ResponseInterface
     {
-        $validationError = $this->validateItemFields($itemId);
+        $expiryRows=null;
+        if ($this->request->getPost('dates_present')==='1') {
+            $expiryRows=[];
+            $dates=$this->request->getPost('expires')??[];
+            $days=$this->request->getPost('lead_days')??[];
+            $invalid=fn()=>$this->response->setJSON(['success'=>false,'message'=>'تحقق من تواريخ الصلاحية دون تكرار ومن مهلة التنبيه (٠ إلى ٣٦٥٠ يومًا).']);
+            if (!is_array($dates)||!is_array($days)||count($dates)!==count($days))return $invalid();
+            foreach ($dates as $i=>$date) {
+                if ($date==='') continue;
+                $lead=$days[$i]??'';
+                if (!is_string($date)||!\App\Libraries\MarketBook::dateOk($date)||$date<'1900-01-01'||isset($expiryRows[$date])||!is_string($lead)||!preg_match('/^\d{1,4}$/D',$lead)||(int)$lead>3650) return $invalid();
+                $expiryRows[$date]=(int)$lead;
+            }
+        }
+
+$validationError = $this->validateItemFields($itemId);
 
         if ($validationError !== null) {
             return $validationError;
@@ -893,7 +909,33 @@ class Items extends Secure_Controller
         $rawCartonPrice = trim((string) ($this->request->getPost('carton_purchase_price') ?? ''));
         $cartonPurchasePrice = $rawCartonPrice === '' ? null : parse_decimals($rawCartonPrice);
 
+        $pieceCode=trim((string)$this->request->getPost('item_number'));
+        if ($pieceCode!=='' && $this->item->get_package_barcode($pieceCode)) return $this->response->setJSON(['success'=>false,'message'=>'باركود الحبة مسجل لكرتون بالفعل.']);
+
+        $packCode = trim((string)$this->request->getPost('pack_barcode'));
+        $packSize = \App\Libraries\StoreOps::digits((string)$this->request->getPost('pack_size'));
+        $boxes = \App\Libraries\StoreOps::digits((string)$this->request->getPost('packs_per_carton'));
+        $editPack = $this->request->getPost('pack_size') !== null;
+        $badUnit=fn($message)=>$this->response->setJSON(['success'=>false,'message'=>$message]);
+        if ($editPack && ($packSize!=='' || $packCode!=='' || $boxes!=='')) {
+            if ($pieceCode==='' || !preg_match('/^[1-9][0-9]{0,5}$/D',$packSize) || (int)$packSize<2 || $this->request->getPost('is_serialized'))
+                return $badUnit('أدخل باركود الحبة وعددًا صحيحًا لا يقل عن حبتين للباكت. لا تجمع الأصناف المسلسلة.');
+            if ($packCode==='') $packCode='PK-'.bin2hex(random_bytes(7));
+            if ($boxes!=='') {
+                if (!preg_match('/^[1-9][0-9]{0,5}$/D',$boxes) || (int)$boxes*(int)$packSize>999999)
+                    return $badUnit('راجع عدد الباكتات. الحد الأقصى 999999 حبة للكرتون.');
+                $cartonQuantity=(int)$boxes*(int)$packSize;
+                if ($cartonBarcode==='') $cartonBarcode='CT-'.bin2hex(random_bytes(7));
+            } elseif ($cartonBarcode!=='') return $badUnit('حدد عدد الباكتات داخل الكرتون.');
+            if (!strcasecmp($packCode,$pieceCode)||!strcasecmp($packCode,$cartonBarcode)||strlen($packCode)>150||
+                $this->item->package_barcode_exists($packCode,$itemId===NEW_ENTRY?0:(int)$itemId))
+                return $badUnit('باركود الباكت مستخدم أو يطابق وحدة أخرى.');
+        }
+        if($cartonBarcode!=='' && $cartonPurchasePrice!==null && $cartonQuantity>1 &&
+            bcmod(bcmul((string)$cartonPurchasePrice,'100',0),(string)(int)$cartonQuantity,0)!=='0')
+            return $badUnit('تكلفة الحبة من سعر الكرتون تتطلب أكثر من منزلتين. راجع السعر قبل الحفظ.');
         if ($cartonBarcode !== '') {
+            if ($pieceCode==='' || (float)$cartonQuantity !== floor((float)$cartonQuantity) || $cartonQuantity>999999) return $this->response->setJSON(['success'=>false,'message'=>'أدخل باركود الحبة وعددًا صحيحًا للحبات داخل الكرتون.']);
             if ($cartonQuantity === false || $cartonQuantity <= 1 || $cartonPurchasePrice === false || ($cartonPurchasePrice !== null && $cartonPurchasePrice < 0)
                 || $cartonBarcode === (string) ($this->request->getPost('item_number') ?? '')
                 || $this->item->package_barcode_exists($cartonBarcode, $itemId === NEW_ENTRY ? 0 : $itemId)) {
@@ -964,6 +1006,7 @@ class Items extends Secure_Controller
                 (float) ($cartonQuantity ?: 1),
                 $cartonPurchasePrice
             );
+            if($editPack && $success) $success=$this->item->save_package_barcode((int)$itemId,$packCode,(float)($packSize?:1),null,'pack');
 
             $useDestinationBasedTax = (bool)$this->config['use_destination_based_tax'];
 
@@ -1051,6 +1094,12 @@ class Items extends Secure_Controller
             $success = $success && $this->saveItemAttributes($itemId);
         }
 
+        if ($success && $expiryRows!==null) {
+            $success=$db->table('product_dates')->where('item_id',(int)$itemId)->delete();
+            foreach ($expiryRows as $expires=>$lead) {
+                $success=$success && $db->table('product_dates')->insert(['item_id'=>(int)$itemId,'expires'=>$expires,'lead_days'=>$lead]);
+            }
+        }
         // Check all success conditions before committing
         if ($success && $uploadSuccess) {
             $db->transCommit();
@@ -1726,4 +1775,75 @@ class Items extends Secure_Controller
 
         return $success && $this->attribute->deleteOrphanedValues();
     }
+
+    private function checkedStock(int $id, int $loc): ?object
+    {
+        if ($id < 1 || $loc < 1 || !$this->stock_location->is_allowed_location($loc, 'items')) return null;
+        return $this->db->table('items')->select('item_id,name')->where(['item_id'=>$id,'deleted'=>0,'stock_type'=>0])->get()->getRow();
+    }
+
+    public function getQuickStock(int $id, int $loc): ResponseInterface
+    {
+        $item = $this->checkedStock($id,$loc);
+        if (!$item) return $this->response->setJSON(['success'=>false,'message'=>'تحقق من صلاحية المخزن وأن الصنف مخزني.']);
+        $locations=$this->stock_location->get_allowed_locations('items');
+        return $this->response->setHeader('Cache-Control','no-store')->setJSON([
+            'success'=>true,'name'=>$item->name,'location'=>$locations[$loc] ?? $loc,
+            'qty'=>(string)$this->item_quantity->get_item_quantity($id,$loc)->quantity
+        ]);
+    }
+
+    public function postQuickStock(int $id, int $loc): ResponseInterface
+    {
+        $fail=fn($msg)=>$this->response->setJSON(['success'=>false,'message'=>$msg]);
+        if (!$this->checkedStock($id,$loc)) return $fail('تحقق من صلاحية المخزن والصنف.');
+        $p=$this->request->getPost();
+        $actor=(int)$this->employee->get_logged_in_employee_info()->person_id;
+        if(!\App\Libraries\StoreOps::permit((int)$actor,'adjust'))return $fail('لا تملك صلاحية التسوية.');
+        if(\App\Libraries\StoreOps::rules()['approval'] && !$this->employee->isAdmin($actor))return $fail('التسوية السريعة تتطلب صلاحية المدير.');
+        $mode=$p['operation'] ?? '';
+        $amount=$p['amount'] ?? '';
+        $expected=$p['expected'] ?? '';
+        $reason=$p['reason'] ?? '';
+        if (!in_array($mode,['add','count'],true) || !is_string($amount) || !preg_match('/^\d{1,12}(\.\d{1,3})?$/D',$amount)
+            || !is_string($expected) || !preg_match('/^-?\d{1,12}(\.\d{1,6})?$/D',$expected)
+            || !is_string($reason) || trim($reason)==='' || mb_strlen($reason)>100 || strip_tags($reason)!==$reason) {
+            return $fail('أدخل كمية موجبة أو صفراً للجرد، وسبب التسوية.');
+        }
+        $db=$this->db;
+        $db->transBegin();
+        try {
+            $table=$db->prefixTable('item_quantities');
+            $row=$db->query("SELECT quantity FROM $table WHERE item_id=? AND location_id=? FOR UPDATE",[$id,$loc])->getRow();
+            $before=(string)($row->quantity ?? 0);
+            if (bccomp($before,$expected,6)!==0) {
+                $db->transRollback();
+                return $fail('تغيّر الرصيد إلى '.$before.'، أغلق النافذة وافتحها مجدداً لمراجعة الكمية.');
+            }
+            $after=$mode==='count' ? $amount : bcadd($before,$amount,3);
+            $delta=bcsub($after,$before,3);
+            if (bccomp($delta,'0',3)===0 || bccomp($after,'999999999999.999',3)>0) {
+                $db->transRollback();
+                return $fail('لا يوجد فرق في الرصيد أو الكمية أكبر من المسموح.');
+            }
+            $unitCost=\App\Libraries\StoreOps::one('SELECT cost_price FROM @pitems WHERE item_id=?',[$id])['cost_price'];
+            \App\Libraries\StoreOps::event($actor,'تسوية مخزون',$id,$before.' ← '.$after.' · '.$reason);
+            \App\Libraries\StoreOps::entry($actor,'stock',$id,$delta>0?'104':'504',$delta>0?'403':'104',bcmul(ltrim($delta,'-'),$unitCost,4),$reason);
+            $key=['item_id'=>$id,'location_id'=>$loc];
+            $q=$db->table('item_quantities');
+            $ok=$row ? $q->where($key)->update(['quantity'=>$after]) : $q->insert($key+['quantity'=>$after]);
+            if (!$ok || !$db->table('inventory')->insert([
+                'trans_items'=>$id,'trans_location'=>$loc,'trans_date'=>date('Y-m-d H:i:s'),
+                'trans_user'=>$this->employee->get_logged_in_employee_info()->person_id,
+                'trans_comment'=>($mode==='count'?'جرد فعلي - ':'إضافة مخزون - ').trim($reason),
+                'trans_inventory'=>$delta
+            ]) || !$db->transStatus() || !$db->transCommit()) throw new \RuntimeException();
+            return $this->response->setJSON(['success'=>true,'qty'=>$after]);
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            return $fail('تعذّر حفظ التسوية. راجع سجل حركة المخزون.');
+        }
+    }
+
+
 }

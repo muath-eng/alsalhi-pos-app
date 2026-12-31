@@ -30,6 +30,44 @@
 
 <?= form_open("items/save/$item_info->item_id", ['id' => 'item_form', 'enctype' => 'multipart/form-data', 'class' => 'form-horizontal']) ?>
     <fieldset id="item_basic_info">
+<?php
+$dates=(int)$item_info->item_id>0 ? db_connect()->table('product_dates')->where('item_id',(int)$item_info->item_id)->orderBy('expires')->get()->getResultArray():[];
+?>
+<div dir="rtl" id="expiry-box" style="margin:12px 4%;padding:12px 16px;border-radius:8px;background:#f0f7f6">
+<strong>تواريخ الصلاحية</strong> · اختياري
+<p>حدّد تاريخ كل دفعة وعدد الأيام قبل انتهائها لظهور التنبيه. احذف التاريخ عند نفاد الدفعة.</p>
+<input type="hidden" name="dates_present" value="1">
+<div id="expiry-rows"></div>
+<button type="button" class="btn btn-sm btn-default" id="more-date">＋ إضافة تاريخ آخر</button>
+<template id="expiry-line"><div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:8px 0">
+<label>تاريخ الانتهاء<input type="date" name="expires[]" class="form-control input-sm" min="1900-01-01" max="9999-12-31"></label>
+<label>التنبيه قبل (يوم)<input type="number" min="0" max="3650" step="1" name="lead_days[]" class="form-control input-sm" style="width:115px"></label>
+<span role="status"></span><button type="button" class="btn btn-link text-danger">حذف</button>
+</div></template>
+</div>
+<script>
+(()=>{
+const box=document.getElementById('expiry-box'), rows=box.querySelector('#expiry-rows');
+const today=Date.parse('<?= date('Y-m-d') ?>');
+function add(row={}){
+ const line=box.querySelector('template').content.firstElementChild.cloneNode(true);
+ const [dt,days]=line.querySelectorAll('input');
+ dt.value=row.expires||'';days.value=row.lead_days??30;
+ function preview(){
+ const n=(Date.parse(dt.value)-today)/86400000;
+ line.querySelector('span').textContent=!dt.value?'':n<0?'منتهي منذ '+(-n)+' يوم':n===0?'ينتهي اليوم':'متبقي '+n+' يوم';
+ line.querySelector('span').style.color=n<=Number(days.value)?'#a33710':'#17675d';
+ }
+ line.oninput=preview;line.querySelector('button').onclick=()=>{line.remove();if(!rows.children.length)add()};
+ rows.append(line);preview()
+}
+box.querySelector('#more-date').onclick=()=>add();
+box.resetDates=()=>{rows.replaceChildren();add()};
+const existing=<?= json_encode($dates,JSON_HEX_TAG) ?>;
+if(existing.length)existing.forEach(add);else add();
+})();
+</script>
+
 
         <div class="form-group form-group-sm">
             <?= form_label('باركود الحبة', 'item_number', ['class' => 'control-label col-xs-3']) ?>
@@ -46,6 +84,36 @@
             </div>
         </div>
 
+        <fieldset dir="rtl" style="background:#edf8f6;padding:12px;border-radius:8px;margin:10px 0">
+        <strong>العبوات وأسعارها</strong>
+        <p>أدخل تكلفة الحبة وسعر بيعها في الحقول الأساسية. للوزن استخدم سعر الكيلو واترك العبوات فارغة.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <label>حبات في الباكت<input class="form-control" type="number" min="2" step="1" max="999999" name="pack_size" value="<?= isset($inner_pack)?(int)$inner_pack['quantity_multiplier']:'' ?>"></label>
+        <label>باركود الباكت<input dir="ltr" class="form-control" name="pack_barcode" placeholder="توليد داخلي عند تركه فارغًا" value="<?= esc($inner_pack['barcode']??'','attr') ?>"></label>
+        <label>باكتات في الكرتون<input class="form-control" type="number" min="1" step="1" max="999999" name="packs_per_carton" value="<?= isset($inner_pack,$package_barcode)?(int)$package_barcode['quantity_multiplier']/(int)$inner_pack['quantity_multiplier']:'' ?>"></label>
+        </div><output id="pack_preview" style="color:#135b51;font-weight:bold"></output>
+        <small>يمكن تعريف كرتون مباشر دون باكت بإدخال عدد حباته وباركوده أدناه. أسعار البيع مشتقة من الحبة قبل الخصم.</small>
+        </fieldset>
+        <script>
+        (function(){
+          function attach(){
+            const out=document.getElementById('pack_preview'); if(!out||out.dataset.ok)return;
+            const f=out.closest('form'), field=n=>f.elements.namedItem(n);
+            if(!field('carton_quantity'))return;
+            out.dataset.ok=1;
+            function preview(){
+             const n=+field('pack_size').value,b=+field('packs_per_carton').value,c=field('carton_quantity');
+             c.readOnly=!!n;
+             if(n)c.value=b?n*b:'';
+             const num=k=>Number((field(k)?.value||'0').replace(/[٠-٩]/g,v=>String(v.charCodeAt(0)-1632)).replace('٫','.').replaceAll('٬','').replaceAll(',',''));
+             const line=(t,v,cost)=>t+' = '+v+' حبة | الشراء '+(cost||v*num('cost_price')).toFixed(2)+' | البيع '+(v*num('unit_price')).toFixed(2);
+             out.innerText=[n?line('الباكت',n):'',+c.value&& (b||field('carton_barcode').value)?line('الكرتون',+c.value,num('carton_purchase_price')):''].filter(Boolean).join('\n');
+            }
+            f.addEventListener('input',preview);preview();
+          }
+          setTimeout(attach,50);
+        })();
+        </script>
         <div class="form-group form-group-sm">
             <?= form_label('باركود الكرتون (اختياري)', 'carton_barcode', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-8">
@@ -66,7 +134,7 @@
                     'id' => 'carton_quantity',
                     'type' => 'number',
                     'min' => 2,
-                    'step' => '0.001',
+                    'step' => '1',
                     'class' => 'form-control input-sm',
                     'value' => $package_barcode['quantity_multiplier'] ?? 12
                 ]) ?>
@@ -561,8 +629,10 @@
                 submitHandler: function(form, event) { // Event is not used as a parameter here
                     $(form).ajaxSubmit({
                         success: function(response) {
+                            if(!response.success){$('#error_message_box').text(response.message).show();return;}
                             let stay_open = dialog_support.clicked_id() != 'submit';
                             if (stay_open) {
+                                document.getElementById('expiry-box').resetDates();
                                 // Set action of item_form to url without item id, so a new one can be created
                                 $('#item_form').attr('action', "<?= 'items/save/' ?>");
                                 // Use a whitelist of fields to minimize unintended side effects

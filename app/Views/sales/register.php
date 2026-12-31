@@ -65,9 +65,113 @@ if (isset($success)) {
 helper('url');
 ?>
 
+<?php if ($mode==='return'): ?>
+<section id="refund-mode" dir="rtl">
+<style>
+#refund-mode{background:#fff5e8;border:1px solid #ebb477;border-right:6px solid #ad470f;padding:14px 18px;border-radius:8px;margin:0 0 12px;color:#74310c}
+#refund-mode strong{font-size:20px}#refund-mode p{margin:5px 0 0}#register_wrapper #finish_sale_button{background:#9a350b;border-color:#9a350b}
+#register_wrapper #add_item_form{border:2px solid #df9c60}#register_wrapper #item{border-color:#ac500f}
+</style>
+<strong>↩ مرتجع مبيعات</strong>
+<p>ابحث بالاسم أو امسح الباركود. لاسترجاع فاتورة أدخل رقمها مثل <bdi>POS 12</bdi> في سلة فارغة، واحذف ما لا تريد إرجاعه. أدخل الكمية كعدد موجب.</p>
+<p>المتاح للإرجاع هو صافي الكمية المبيعة من هذا المخزن بعد خصم المرتجعات. تزداد كمية المخزون عند الاعتماد.</p>
+</section>
+<?php endif ?>
+<?php if (!empty($registerIssue)): ?>
+<div class="alert alert-danger" id="blocked-stock" role="alert"><strong>العملية موقوفة</strong> · <?= esc($registerIssue) ?></div>
+<?php endif ?>
+
+
+<?php
+$proUser=(int)session('person_id');
+$proSlots=session('pro_slots')??[];
+$lastPos=\App\Libraries\StoreOps::one('SELECT sale_id FROM @psales WHERE employee_id=? AND sale_status=? AND sale_type IN (?,?) ORDER BY sale_id DESC LIMIT 1',[$proUser,COMPLETED,SALE_TYPE_POS,SALE_TYPE_INVOICE]);
+?>
+<style>
+#probar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0;padding:10px;border:1px solid #cce1df;border-radius:12px;background:#f3faf9}
+#probar form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0}
+#probar input{max-width:105px;padding:6px;border:1px solid #a4bac4;border-radius:6px}
+#probar .btn,#op-tools .btn,#cart_contents button{min-height:42px;min-width:42px;touch-action:manipulation}
+</style>
+<div id="probar" dir="rtl" class="hidden-print">
+<?php if($mode==='sale'): ?>
+<?= form_open('sales/basket') ?>
+<?php for($slot=1;$slot<=5;$slot++):$active=$slot===(int)(session('pro_slot')?:1); ?>
+<button class="btn <?= $active?'btn-primary':'btn-default' ?>" name="slot" value="<?= $slot ?>" <?= $active?'disabled':'' ?>>فاتورة <?= $slot ?> · <?= count($active?$cart:($proSlots[$slot][0]??[])) ?></button>
+<?php endfor ?></form>
+<small>سلال مؤقتة قبل الدفع · للحفظ قبل الخروج استخدم التعليق</small>
+<?php if($cart): ?>
+<?= form_open('sales/bulkDiscount',['onsubmit'=>"return confirm('استبدال خصومات جميع السطور الحالية بالنسبة المدخلة؟')"]) ?>
+<input aria-label="نسبة خصم الفاتورة" name="percent" type="number" min="0" max="100" step=".01" required placeholder="نسبة %"><button class="btn btn-default">خصم الفاتورة</button></form>
+<?php if(\App\Libraries\StoreOps::permit($proUser,'fx')): foreach(['USD','SAR'] as $code):
+$rate=\App\Libraries\StoreOps::one('SELECT rate FROM @pops_rates WHERE code=? ORDER BY id DESC LIMIT 1',[$code])['rate']??0;if(!$rate)continue; ?>
+<?= form_open('sales/foreign',[],['code'=>$code,'quoted'=>$rate]) ?>
+<label>محفظة <?= $code ?> × <?= (float)$rate ?>
+<input type="number" min=".01" step=".01" required name="units" oninput="this.form.querySelector('output').textContent=(this.value*<?= (float)$rate ?>).toFixed(2)"></label>
+<output></output><button class="btn btn-info">إضافة دفعة</button></form>
+<?php endforeach;endif;endif;endif ?>
+<?php if($lastPos&&!$cart&&empty($payments)): ?>
+<a class="btn btn-default" href="<?= site_url('sales/receipt/'.(int)$lastPos['sale_id']) ?>">إعادة طباعة آخر بيع #<?= (int)$lastPos['sale_id'] ?></a>
+<?php endif ?>
+</div>
+
+<div dir="rtl" id="op-tools" class="hidden-print" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:10px 0 15px;background:#16394b;padding:10px;border-radius:12px">
+<a class="btn btn-info" href="<?= site_url('home/desk') ?>#cash">الوردية</a>
+<button class="btn btn-default" type="button" data-key="F2">صنف F2</button>
+<button class="btn btn-default" type="button" data-key="F3">عميل F3</button>
+<button class="btn btn-default" type="button" data-key="F4">الكمية F4</button>
+<button class="btn btn-default" type="button" data-key="F5">تعليق F5</button>
+<button class="btn btn-default" type="button" data-key="F6">استعادة F6</button>
+<button class="btn btn-warning" type="button" data-key="F7">مرتجع مبيعات F7</button>
+<button class="btn btn-default" type="button" data-key="F8">تسوية F8</button>
+<button class="btn btn-default" type="button" data-key="F9">خصم F9</button>
+<button class="btn btn-success" type="button" data-key="F10">الدفع F10</button>
+<button class="btn btn-primary" type="button" data-key="F12">إتمام F12</button>
+<?php if($mode==='return' && session('ops_original')): ?><strong style="color:white">الأصل POS <?= (int)session('ops_original') ?></strong><?php endif ?>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const bar=document.getElementById('op-tools');
+ const pick=(s)=>document.querySelector(s);
+ let row;
+ document.addEventListener('focusin',e=>{const tr=e.target.closest('#cart_contents tr');if(tr)row=tr});
+ const run=k=>{
+ const base=row||document;
+ const click=s=>pick(s)?.click();
+ const field=(s,b=document)=>{const x=b.querySelector(s);if(x){x.focus();x.select?.()}};
+ if(k==='F2'){document.getElementById('p-cancel')?.click();field('#item')}
+ if(k==='F3')field('#customer');
+ if(k==='F4')field('input[name=quantity]:not([type=hidden])',base);
+ if(k==='F5')click('#suspend_sale_button');
+ if(k==='F6')click('#show_suspended_sales_button');
+ if(k==='F7')window.openReturnDesk();
+ if(k==='F8')base.querySelector('.sf-open')?.click();
+ if(k==='F9')field('input[name=discount]:not([type=hidden])',base);
+ if(k==='F10')field('#amount_tendered');
+ if(k==='F12'&&pick('#finish_sale_button')&&confirm('اعتماد العملية بالمبالغ الظاهرة؟'))click('#finish_sale_button');
+ };
+ bar.querySelectorAll('button').forEach(btn=>btn.onclick=()=>run(btn.dataset.key));
+ window.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||pick('dialog[open],.modal.in')||!bar.querySelector('[data-key="'+(e.key.match(/^F\d+$/)?e.key:'')+'"]'))return;
+ e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)run(e.key);
+ },true);
+ for(const input of document.querySelectorAll('#cart_contents input[name=quantity]:not([type=hidden])')){
+ for(const n of [-1,1]){
+ const b=document.createElement('button');b.type='button';b.className='btn btn-default btn-sm';b.textContent=n>0?'＋':'−';b.setAttribute('aria-label',n>0?'زيادة الكمية':'تقليل الكمية');
+ b.onclick=()=>{const q=Number(input.value.replace(/,/g,''))+n;if(q>0){input.value=Number(q.toFixed(3));input.dispatchEvent(new Event('change',{bubbles:true}))}};
+ input.parentElement.append(b);
+ }}
+});
+</script>
+
+<?= view('partial/return_desk',['purchaseReturn'=>false]) ?>
 <div id="register_wrapper">
 
-    <!-- Top register controls -->
+    <?php if (!empty($registerIssue)): ?>
+<style>#add_payment_button,#finish_sale_button,#finish_invoice_quote_button{opacity:.5;cursor:not-allowed}</style>
+<script>document.addEventListener('click',e=>{if(e.target.closest('#add_payment_button,#finish_sale_button,#finish_invoice_quote_button')){e.preventDefault();e.stopImmediatePropagation();document.getElementById('blocked-stock').scrollIntoView({block:'center'});}},true);</script>
+<?php endif ?>
+<!-- Top register controls -->
     <?= form_open("$controller_name/changeMode", ['id' => 'mode_form', 'class' => 'form-horizontal panel panel-default']) ?>
         <div class="panel-body form-group">
             <ul>
@@ -75,7 +179,7 @@ helper('url');
                     <label class="control-label"><?= lang(ucfirst($controller_name) . '.mode') ?></label>
                 </li>
                 <li class="pull-left">
-                    <?= form_dropdown('mode', $modes, $mode, ['onchange' => "$('#mode_form').submit();", 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
+                    <?= form_dropdown('mode', $modes, $mode, ['onchange' => "if(this.value==='return'){this.value=this.dataset.prev||'sale'; $(this).selectpicker('refresh'); window.openReturnDesk();}else{ $('#mode_form').submit();}", 'data-prev'=>$mode, 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
                 </li>
                 <?php if ($config['dinner_table_enable']) { ?>
                     <li class="pull-left first_li">
@@ -123,15 +227,16 @@ helper('url');
         <div class="panel-body form-group">
             <ul>
                 <li class="pull-left first_li">
-                    <label for="item" class="control-label"><?= lang(ucfirst($controller_name) . '.find_or_scan_item_or_receipt') ?></label>
+                    <label for="item" class="control-label"><?= $mode==='return'?'بحث في المرتجعات':lang(ucfirst($controller_name) . '.find_or_scan_item_or_receipt') ?></label>
                 </li>
                 <li class="pull-left">
                     <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => ++$tabindex, 'aria-describedby' => 'sales_item_shortcut_hint']) ?>
+<?php $pBuy=false; require APPPATH.'Views/partial/register_choice.php'; ?>
                     <small id="sales_item_shortcut_hint" class="help-block supermarket-item-search-shortcut">F2 للعودة إلى حقل الصنف ومسح الباركود.</small>
                     <span class="ui-helper-hidden-accessible" role="status"></span>
                 </li>
                 <li class="pull-right">
-                    <button id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-new="<?= lang('Common.new') ?>" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "items/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new_item") ?>">
+                    <button type="button" id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-new="<?= lang('Common.new') ?>" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "items/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new_item") ?>">
                         <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang(ucfirst($controller_name) . ".new_item") ?>
                     </button>
                 </li>
@@ -184,10 +289,38 @@ helper('url');
                             <?php } else { ?>
                                 <td><?= esc($item['item_number']) ?></td>
                                 <td style="text-align: center;">
+                                    <?php
+                                    $pic=(string)(\App\Libraries\StoreOps::one('SELECT pic_filename FROM @pitems WHERE item_id=?',[(int)$item['item_id']])['pic_filename']??'');
+                                    if($pic!==''&&basename($pic)===$pic&&preg_match('/^[\pL\pN._ -]+$/uD',$pic)){
+                                        $paths=glob(FCPATH.'uploads/item_pics/'.$pic.(pathinfo($pic,PATHINFO_EXTENSION)?'':'.*'));
+                                        if($paths && preg_match('/\.(png|jpe?g|webp|gif)$/iD',$paths[0])): ?>
+                                        <img width="64" height="64" style="object-fit:contain" alt="" src="<?= esc(base_url('uploads/item_pics/'.rawurlencode(basename($paths[0]))),'attr') ?>">
+                                    <?php endif; } ?>
+                                    <?php if($mode!=='return'&&$item['quantity']>0 && (float)$item['discounted_total']+0.005 < (float)$item['cost_price']*$item['quantity']): ?><strong style="display:block;color:#ac280c">تنبيه · السعر بعد الخصم أقل من التكلفة</strong><?php endif ?>
                                     <?= esc($item['name']) . ' ' . esc(implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?>
                                     <br>
-                                    <?php if ($item['stock_type'] == '0'): echo '[' . to_quantity_decimals($item['in_stock']) . ' in ' . esc($item['stock_name']) . ']';
-                                    endif; ?>
+                                    <?php if ($item['stock_type'] == '0'):
+    $sid=(int)$item['item_id']; $sloc=(int)$item['item_location'];
+    $balance=model(\App\Models\Item_quantity::class)->get_item_quantity($sid,$sloc)->quantity; ?>
+    <?php if(isset($item['ops_base'])): ?><b class="label label-success">سعر عرض</b><?php endif ?>
+    <?php if ($mode!=='return'): $lots=\App\Libraries\StoreOps::batches($sid,$sloc);foreach($lots as $lot):if($lot['qty']>0 && $lot['expiry']>date('Y-m-d')): ?><small style="display:block;color:#086352">اصرف أولاً من دفعة <?= esc($lot['expiry']) ?> · <?= (float)$lot['qty'] ?></small><?php break;endif;endforeach;endif ?>
+    <?php
+    $displayUnits=\App\Libraries\StoreOps::all("SELECT unit_type,quantity_multiplier FROM @pitem_barcodes WHERE item_id=? AND unit_type IN ('pack','carton') ORDER BY quantity_multiplier",[$sid]);
+    if(!empty($item['by_weight'])): ?>
+                                <div style="color:#086352"><?= esc(\App\Libraries\StoreOps::formatKg(abs((float)$item['quantity']))) ?> كجم · سعر الكيلو <?= to_currency($item['price']) ?></div>
+                            <?php elseif($displayUnits): ?>
+    <div style="padding:4px;background:#e8f5f2;color:#114739" dir="rtl">
+    <?= (int)abs((float)$item['quantity']) ?> حبة في السطر · سعر الحبة <?= to_currency($item['price']) ?>
+    <?php foreach($displayUnits as $u): $n=(int)$u['quantity_multiplier']; ?>
+      <br><?= $u['unit_type']==='pack'?'الباكت':'الكرتون' ?> (<?= $n ?> حبة) • <?= to_currency(bcmul((string)$item['price'],(string)$n,2)) ?> قبل الخصم
+    <?php endforeach ?></div>
+    <?php endif ?>
+    <small data-pro-qty="<?= (float)$item['quantity'] ?>">الرصيد <b dir="ltr" data-balance="<?= $sid.'-'.$sloc ?>"><?= to_quantity_decimals($balance) ?></b> · <?= esc($item['stock_name']) ?></small>
+    <?php if ($items_module_allowed && $mode!=="return"): ?>
+    <br><button type="button" class="btn btn-xs btn-info sf-open" data-id="<?= $sid ?>" data-loc="<?= $sloc ?>">تسوية المخزون</button>
+    <?php endif ?>
+<?php endif ?>
+
                                 </td>
                             <?php } ?>
 
@@ -205,10 +338,10 @@ helper('url');
                             <td>
                                 <?php
                                 if ($item['is_serialized']) {
-                                    echo to_quantity_decimals($item['quantity']);
+                                    echo ((float)$item['quantity']!=(int)$item['quantity']?\App\Libraries\StoreOps::formatKg(abs((float)$item['quantity'])):to_quantity_decimals((string)abs((float)$item['quantity'])));
                                     echo form_hidden('quantity', $item['quantity']);
                                 } else {
-                                    echo form_input(['name' => 'quantity', 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
+                                    echo form_input(['name' => 'quantity', 'class' => 'form-control input-sm', 'value' => ((float)$item['quantity']!=(int)$item['quantity']?\App\Libraries\StoreOps::formatKg(abs((float)$item['quantity'])):to_quantity_decimals((string)abs((float)$item['quantity']))), 'tabindex' => ++$tabindex, 'onClick' => 'this.select();']);
                                 }
                                 ?>
                             </td>
@@ -467,7 +600,7 @@ helper('url');
                         if (!$due_payment || ($due_payment && isset($customer))) {
                     ?>
                             <div class="btn btn-sm btn-success pull-right" id="finish_sale_button" tabindex="<?= ++$tabindex ?>">
-                                <span class="glyphicon glyphicon-ok">&nbsp;</span><?= lang(ucfirst($controller_name) . '.complete_sale') ?>
+                                <span class="glyphicon glyphicon-ok">&nbsp;</span><?= $mode==='return'?'اعتماد المرتجع':lang(ucfirst($controller_name) . '.complete_sale') ?>
                             </div>
                     <?php
                         }
@@ -537,6 +670,8 @@ helper('url');
             </div>
 
             <?= form_open("$controller_name/cancel", ['id' => 'buttons_form']) ?>
+                        <input type="hidden" name="checkout_key" value="<?= esc($checkoutKey,'attr') ?>">
+<?php if ($mode==='return'): ?><label>سبب المرتجع<input name="ops_reason" class="form-control" maxlength="160" placeholder="مثلاً · استبدال الصنف"></label><?php endif ?>
             <div class="form-group" id="buttons_sale">
                 <div class="btn btn-sm btn-default pull-left" id="suspend_sale_button"><span class="glyphicon glyphicon-align-justify">&nbsp;</span><?= lang(ucfirst($controller_name) . '.suspend_sale') ?></div>
                 <?php if (!$pos_mode && isset($customer)) { // Only show this part if the payment covers the total ?>
@@ -704,25 +839,22 @@ helper('url');
 
         $('#item').focus();
 
-        $('#item').blur(function() {
-            $(this).val("<?= lang(ucfirst($controller_name) . '.start_typing_item_name') ?>");
-        });
+        $('#item').attr('placeholder',<?= json_encode($mode==='return'?'اسم الصنف أو الباركود أو رقم الفاتورة':'اسم الصنف أو الباركود') ?>);
 
         $('#item').autocomplete({
-            source: "<?= esc("$controller_name/itemSearch") ?>",
-            minChars: 0,
+            source: "<?= site_url('sales/itemSearch') ?>",
+            minLength: 0,
             autoFocus: false,
-            delay: 500,
+            delay: 180,
             select: function(a, ui) {
-                $(this).val(ui.item.value);
-                $('#add_item_form').submit();
+                window.posSelectItem(ui.item.value,!ui.item.byCode && /^\d+$/.test(String(ui.item.value)));
                 return false;
             }
         });
 
         $('#item').keypress(function(e) {
             if (e.which == 13) {
-                $('#add_item_form').submit();
+                window.posSelectItem(this.value,false);
                 return false;
             }
         });
@@ -866,12 +998,7 @@ helper('url');
                 } else {
                     const $stock_location = $("select[name='stock_location']").val();
                     $('#item_location').val($stock_location);
-                    $('#item').val(response.id);
-                    if (stay_open) {
-                        $('#add_item_form').ajaxSubmit();
-                    } else {
-                        $('#add_item_form').submit();
-                    }
+                window.posSelectItem(response.id,true);
                 }
             }
         }
@@ -981,4 +1108,5 @@ helper('url');
     }
 </script>
 
+<?= view('market/stock_fix',['fromSale'=>true,'stock_location'=>0]) ?>
 <?= view('partial/footer') ?>

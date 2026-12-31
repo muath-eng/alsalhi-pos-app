@@ -52,7 +52,11 @@ class Suppliers extends Persons
     public function getSuggest(): ResponseInterface
     {
         // Keep the default suggestion limit and include name/phone matching.
-        return $this->response->setJSON($this->supplier->get_search_suggestions((string) $this->request->getGet('term')));
+        $options=[];
+        foreach($this->supplier->get_search_suggestions((string)$this->request->getGet('term')) as $option){
+            if(trim((string)$option['label'])!=='') $options[$option['value']] ??= $option;
+        }
+        return $this->response->setJSON(array_values($options));
     }
 
     public function suggest_search(): ResponseInterface

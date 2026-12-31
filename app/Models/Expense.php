@@ -114,7 +114,7 @@ class Expense extends Model
         if ($count_only) {
             $builder->select('COUNT(DISTINCT expenses.expense_id) as count');
         } else {
-            $builder->select('
+            $builder->select("
                 expenses.expense_id,
                 MAX(expenses.date) AS date,
                 MAX(suppliers.company_name) AS supplier_name,
@@ -126,7 +126,7 @@ class Expense extends Model
                 MAX(employees.first_name) AS first_name,
                 MAX(employees.last_name) AS last_name,
                 MAX(CASE WHEN parent_categories.category_name IS NULL THEN expense_categories.category_name ELSE CONCAT(parent_categories.category_name, ' / ', expense_categories.category_name) END) AS category_name
-            ');
+            ", false);
         }
 
         $builder->join('people AS employees', 'employees.person_id = expenses.employee_id', 'LEFT');
@@ -262,43 +262,16 @@ class Expense extends Model
      */
     public function save_value(array &$expense_data, int $expense_id = NEW_ENTRY): bool
     {
-        $builder = $this->db->table('expenses');
-
-        if ($expense_id == NEW_ENTRY || !$this->exists($expense_id)) {
-            if ($builder->insert($expense_data)) {
-                $expense_data['expense_id'] = $this->db->insertID();
-
-                return true;
-            }
-
-            return false;
-        }
-
-        $builder->where('expense_id', $expense_id);
-
-        return $builder->update($expense_data);
+        $request=service('request');
+        return \App\Libraries\ExpensePosting::save($expense_data,$expense_id,(int)session('person_id'),
+            (string)$request->getPost('expense_key'),(string)$request->getPost('expense_version'));
     }
 
-    /**
-     * Deletes a list of expense_category
-     */
     public function delete_list(array $expense_ids): bool
     {
-        $builder = $this->db->table('expenses');
-
-        $this->db->transStart();
-        $builder->whereIn('expense_id', $expense_ids);
-        $success = $builder->update(['deleted' => 1]);
-        $this->db->transComplete();
-
-        $success &= $this->db->transStatus();
-
-        return $success;
+        return \App\Libraries\ExpensePosting::cancel($expense_ids,(int)session('person_id'));
     }
 
-    /**
-     * Gets the payment summary for the expenses (expenses/manage) view
-     */
     public function get_payments_summary(string $search, array $filters): array
     {
         $config = config(OSPOS::class)->settings;

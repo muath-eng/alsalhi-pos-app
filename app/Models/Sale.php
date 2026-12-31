@@ -562,8 +562,29 @@ class Sale extends Model
         ];
 
         // Run these queries as a transaction, we want to make sure we do all or nothing
-        $this->db->transStart();
+        if(!$this->db->transStart())return -1;
+        if(!\App\Libraries\RegisterGuard::consume()){
+            $this->db->transRollback();
+            return -1;
+        }
+        if ((int)$saleStatus === COMPLETED && $this->checkRegister($items,$saleType===SALE_TYPE_RETURN,true)!=='') {
+            $this->db->transRollback();
+            return INSUFFICIENT_STOCK;
+        }
 
+        if ((int)$saleStatus===COMPLETED) {
+            if(\App\Libraries\StoreOps::policy($items,$saleType===SALE_TYPE_RETURN,$employeeId)!==''){
+                $this->db->transRollback(); return INSUFFICIENT_STOCK;
+            }
+            if($customerId>0){
+                $this->db->query('SELECT person_id FROM '.$this->db->prefixTable('customers').' WHERE person_id=? FOR UPDATE',[$customerId]);
+                foreach($payments??[] as $payment){
+                    if($payment['payment_type']===lang('Sales.due') && \App\Libraries\StoreOps::credit($customerId,(string)$payment['payment_amount'])!==''){
+                        $this->db->transRollback(); return INSUFFICIENT_STOCK;
+                    }
+                }
+            }
+        }
         if ($saleId != NEW_ENTRY) {
             if (!$this->lockSuspendedSale($saleId)) {
                 $this->db->transComplete();
@@ -709,9 +730,11 @@ class Sale extends Model
             return -1;
         }
 
-        $this->db->transComplete();
-
-        return $this->db->transStatus() ? $saleId : -1;
+        if ((int)$saleStatus===COMPLETED) {
+            try { \App\Libraries\StoreOps::sale((int)$saleId,$employeeId,$items,$saleType===SALE_TYPE_RETURN,$customerId); }
+            catch(\Throwable $e){log_message('error','Posting: '.$e->getMessage());$this->db->transRollback();return -1;}
+        }
+        return $this->db->transComplete() && $this->db->transStatus() ? $saleId : -1;
     }
 
     /**
@@ -739,9 +762,10 @@ class Sale extends Model
             ->select('COALESCE(SUM(' . $priceExpression . '), 0) AS subtotal', false)
             ->where('sale_id', $saleId)->get()->getRowArray();
         $taxes = $this->db->table('sales_items_taxes')
-            ->select('COALESCE(SUM(sales_tax), 0) AS total_tax', false)
+            ->select('COALESCE(SUM(item_tax_amount), 0) AS total_tax', false)
             ->where('sale_id', $saleId)->get()->getRowArray();
         $payments = $this->db->table('sales_payments')
+            ->whereNotIn('payment_type',array_unique([lang('Sales.due'),'Due','مستحق','الدين']))
             ->select('COALESCE(SUM(payment_amount), 0) AS paid, COALESCE(SUM(cash_refund), 0) AS refunded', false)
             ->where('sale_id', $saleId)->get()->getRowArray();
 
@@ -791,14 +815,14 @@ class Sale extends Model
                 'description' => 'تحصيل دفعة فاتورة ' . $reference,
                 'employee_id' => $employeeId
             ];
-        } elseif ($isReturn && $refunded > 0) {
+        } elseif ($isReturn && $refunded - $paid > 0) {
             $entries[] = [
                 'source_key' => 'payment',
                 'person_id' => $customerId,
                 'party_type' => 'customer',
                 'transaction_date' => $date,
                 'entry_type' => 'debit',
-                'amount' => $refunded,
+                'amount' => min(abs($total),max(0,$refunded - $paid)),
                 'reference' => $reference,
                 'description' => 'رد مبلغ مرتجع بيع ' . $reference,
                 'employee_id' => $employeeId
@@ -1693,4 +1717,48 @@ class Sale extends Model
             $builder->like('payments.payment_type', lang('Sales.wallet'));
         }
     }
+
+    public function availableReturns(int $id,int $loc): string
+    {
+        $si=$this->db->prefixTable('sales_items');
+        $s=$this->db->prefixTable('sales');
+        return (string)$this->db->query("SELECT COALESCE(SUM(i.quantity_purchased),0) AS qty FROM $si i JOIN $s s ON s.sale_id=i.sale_id WHERE i.item_id=? AND i.item_location=? AND s.sale_status=?",[$id,$loc,COMPLETED])->getRow()->qty;
+    }
+
+    public function checkRegister(array $items,bool $refund,bool $lock=false): string
+    {
+        $groups=[];
+        foreach($items as $row){
+            $q=(string)$row['quantity'];
+            if(($refund?-1:1)*bccomp($q,'0',3)<=0) return 'راجع كمية الصنف ونوع العملية قبل المتابعة.';
+            $id=(int)$row['item_id']; $loc=(int)$row['item_location'];
+            $k="$id:$loc";
+            if(!isset($groups[$k])) $groups[$k]=[$id,$loc,'0'];
+            $groups[$k][2]=bcadd($groups[$k][2],ltrim($q,'-'),3);
+        }
+        ksort($groups);
+        $it=$this->db->prefixTable('items');
+        $iq=$this->db->prefixTable('item_quantities');
+        $suffix=$lock?' FOR UPDATE':'';
+        foreach($groups as [$id,$loc,$qty]){
+            $info=$this->db->query("SELECT name,stock_type FROM $it WHERE item_id=? AND deleted=0".$suffix,[$id])->getRow();
+            if(!$info)return 'تعذر العثور على الصنف.';
+            if(!$refund && $info->stock_type!=HAS_STOCK)continue;
+            $stock=$this->db->query("SELECT quantity FROM $iq WHERE item_id=? AND location_id=?".$suffix,[$id,$loc])->getRow();
+            if(!$refund){
+                $issue=\App\Libraries\StoreOps::batchIssue($id,$loc,$qty,(string)($stock->quantity??0),$lock);
+                if($issue!=='')return $info->name.' · '.$issue;
+            }
+            if($refund && session('ops_original') && bccomp($qty,\App\Libraries\StoreOps::originalLimit((int)session('ops_original'),$id,$loc),3)>0)return $info->name.' · الكمية تتجاوز المتبقي من الفاتورة الأصلية.';
+            $limit=$refund?$this->availableReturns($id,$loc):(string)($stock->quantity??0);
+            if(bccomp($qty,$limit,3)>0){
+                $label=$info->name.' — المطلوب '.(float)$qty;
+                return $refund ? $label.'، المتاح للإرجاع من مبيعات هذا المخزن '.max(0,(float)$limit).'. راجع الكمية والفاتورة.' :
+                    $label.'، المتوفر '.(float)$limit.'. لا يمكن إتمام البيع. سوِّ المخزون أو خفّض الكمية أولاً.';
+            }
+        }
+        return '';
+    }
+
+
 }

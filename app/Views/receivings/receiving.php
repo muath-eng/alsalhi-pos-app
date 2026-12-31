@@ -34,6 +34,13 @@ if (isset($success)) {
 }
 ?>
 
+<?= view('partial/return_desk',['purchaseReturn'=>true]) ?>
+<div dir="rtl" class="hidden-print" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0">
+<?php if (\App\Libraries\StoreOps::permit((int)session('person_id'),'freight_pay')): ?>
+<a class="btn btn-primary" href="<?= site_url('receivings/freight') ?>">النقل والمواصلات · سند صرف</a>
+<?php endif ?>
+<button type="button" class="btn btn-success" style="font-weight:bold;padding:10px 17px;background:#00695a;border:0" data-open-returns>+ إضافة مرتجع مشتريات</button>
+<span style="color:#40576b">اختر الفاتورة، ثم حدّد الأصناف والكميات</span></div>
 <div id="register_wrapper">
 
     <!-- Top register controls -->
@@ -46,7 +53,7 @@ if (isset($success)) {
                 <label class="control-label"><?= lang(ucfirst($controller_name) . '.mode') ?></label>
             </li>
             <li class="pull-left">
-                <?= form_dropdown('mode', $modes, $mode, ['onchange' => "$('#mode_form').submit();", 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
+                <?= form_dropdown('mode', $modes, $mode, ['onchange' => "if(this.value==='return'){this.value=this.dataset.prev||'receive'; $(this).selectpicker('refresh'); window.openReturnDesk();}else{ $('#mode_form').submit();}", 'data-prev'=>$mode, 'class' => 'selectpicker show-menu-arrow', 'data-style' => 'btn-default btn-sm', 'data-width' => 'fit']) ?>
             </li>
 
             <?php if ($show_stock_locations) { ?>
@@ -89,11 +96,26 @@ if (isset($success)) {
 
             <li class="pull-left">
                 <?= form_input(['name' => 'item', 'id' => 'item', 'class' => 'form-control input-sm', 'size' => '50', 'tabindex' => '1', 'aria-describedby' => 'receiving_item_shortcut_hint']) ?>
+<?php $pBuy=true; require APPPATH.'Views/partial/register_choice.php'; ?>
+<?php $headBuy=$cart?reset($cart):[];$buyCurrency=$headBuy['buy_code']??'';
+if($mode==='receive' && \App\Libraries\StoreOps::permit((int)session('person_id'),'fx')):
+$buyRates=[];foreach(['USD','SAR'] as $iso)$buyRates[$iso]=$buyCurrency===$iso?$headBuy['buy_rate']:\App\Libraries\StoreOps::quote($iso); ?>
+<div dir="rtl" style="background:#eaf6f4;padding:8px;border-radius:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+<label>عملة المورد
+<select name="buy_code" class="form-control input-sm" onchange="document.getElementById('buy-unit').hidden=!this.value">
+<?php if(!$buyCurrency): ?><option value="">العملة الأساسية · <?= esc($config['currency_symbol']??'ر.ي') ?></option><?php endif ?>
+<?php foreach($buyRates as $iso=>$value): if(!$cart||$buyCurrency===$iso): ?>
+<option value="<?= $iso ?>" <?= $value>0?'':'disabled' ?>><?= $iso==='SAR'?'ريال سعودي':'دولار أمريكي' ?> · <?= $value>0?(float)$value:'حدّد السعر أولاً' ?></option>
+<?php endif;endforeach ?></select></label>
+<?php foreach($buyRates as $iso=>$value): ?><input type="hidden" name="buy_rate_<?= $iso ?>" value="<?= esc((string)$value,'attr') ?>"><?php endforeach ?>
+<span id="buy-unit" <?= $buyCurrency?'':'hidden' ?>>تكلفة الحبة أو الكيلو بالعملة الأجنبية <input name="buy_price" inputmode="decimal" style="max-width:100px"> <small>حتى عند شراء كرتون</small></span>
+<small>اختر المورد قبل الشراء الأجنبي. تُثبّت العملة والسعر مع أول صنف.</small></div>
+<?php endif ?>
                     <small id="receiving_item_shortcut_hint" class="help-block supermarket-item-search-shortcut">F2 للعودة إلى حقل الصنف ومسح الباركود.</small>
             </li>
 
             <li class="pull-right">
-                <button id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-btn-new="<?= lang('Common.new') ?>" data-href="<?= "items/view" ?>" title="<?= lang('Sales.new_item') ?>">
+                <button type="button" id="new_item_button" class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-btn-new="<?= lang('Common.new') ?>" data-href="<?= "items/view" ?>" title="<?= lang('Sales.new_item') ?>">
                     <span class="glyphicon glyphicon-tag">&nbsp;</span><?= lang('Sales.new_item') ?>
                 </button>
             </li>
@@ -138,7 +160,7 @@ if (isset($success)) {
                         <td><?= esc($item['item_number']) ?></td>
                         <td style="text-align: center;">
                             <?= esc($item['name'] . ' ' . implode(' ', [$item['attribute_values'], $item['attribute_dtvalues']])) ?><br>
-                            <?= '[' . to_quantity_decimals($item['in_stock']) . ' in ' . esc($item['stock_name']) . ']' ?>
+                            <?= 'الرصيد '.esc((string)(float)$item['in_stock']).(!empty($item['by_weight'])?' كجم':'').' · '.esc($item['stock_name']) ?>
                             <?= form_hidden('location', (string)$item['item_location']) ?>
                         </td>
 
@@ -147,6 +169,7 @@ if (isset($success)) {
                                 <?= form_input([
                                     'name'    => 'price',
                                     'class'   => 'form-control input-sm',
+                                    ...(!empty($item['buy_code'])?['readonly'=>'readonly']:[]),
                                     'value'   => to_currency_no_money($item['price']),
                                     'onClick' => 'this.select();'
                                 ]) ?>
@@ -159,9 +182,13 @@ if (isset($success)) {
                         <?php } ?>
 
                         <td>
-                            <?= form_input(['name' => 'quantity', 'class' => 'form-control input-sm', 'value' => to_quantity_decimals($item['quantity']), 'onClick' => 'this.select();']) ?>
+                            <?= form_input(['name'=>'quantity','class'=>'form-control input-sm','value'=>!empty($item['by_weight'])?\App\Libraries\StoreOps::formatKg($item['quantity']):to_quantity_decimals($item['quantity']),'onClick'=>'this.select();']) ?>
+                            <?php if(!empty($item['by_weight'])): ?><small data-net-kg="<?= \App\Libraries\StoreOps::formatKg($item['quantity']) ?>"><?= abs(round((float)$item['quantity']*1000)) ?> جرام</small><?php endif ?>
                         </td>
                         <td>
+                            <?php if((float)$item['receiving_quantity']>1): ?>
+                            <small>إجمالي <?= (int)$item['receiving_quantity']*abs((float)$item['quantity']) ?> حبة<br>العبوة <?= to_currency((float)$item['price']*$item['receiving_quantity']) ?></small>
+                            <?php endif ?>
                             <?= form_dropdown(
                                 'receiving_quantity',
                                 $item['receiving_quantity_choices'],
@@ -195,7 +222,7 @@ if (isset($success)) {
                             <?= form_hidden('discount', (string)$item['discount']) ?>
                         <?php } ?>
                         <td>
-                            <?= to_currency(($item['discount_type'] == PERCENT) ? $item['price'] * $item['quantity'] * $item['receiving_quantity'] - $item['price'] * $item['quantity'] * $item['receiving_quantity'] * $item['discount'] / 100 : $item['price'] * $item['quantity'] * $item['receiving_quantity'] - ($item['quantity'] < 0 ? -$item['discount'] : $item['discount'])) ?>
+                            <?= to_currency($item['total']) ?>
                         </td>
                         <td>
                             <a href="javascript:$('#<?= esc("cart_$line", 'js') ?>').submit();" title=<?= lang(ucfirst($controller_name) . '.update') ?>>
@@ -326,6 +353,7 @@ if (isset($success)) {
                 <?php if ($mode == 'requisition') { ?>
 
                     <?= form_open("$controller_name/requisitionComplete", ['id' => 'finish_receiving_form', 'class' => 'form-horizontal']) ?>
+                        <input type="hidden" name="checkout_key" value="<?= esc($checkoutKey,'attr') ?>">
 
                     <div class="form-group form-group-sm">
                         <label id="comment_label" for="comment"><?= lang('Common.comments') ?></label>
@@ -350,6 +378,18 @@ if (isset($success)) {
                 <?php } else { ?>
 
                     <?= form_open("$controller_name/complete", ['id' => 'finish_receiving_form', 'class' => 'form-horizontal']) ?>
+                        <input type="hidden" name="checkout_key" value="<?= esc($checkoutKey,'attr') ?>">
+<?php if ($mode==='receive' && \App\Libraries\StoreOps::permit((int)session('person_id'),'freight')) {
+    require APPPATH.'Views/partial/purchase_costs.php';
+} ?>
+<?php if($buyCurrency): ?><div class="alert alert-info" dir="rtl">
+إجمالي المورد <bdi><?= bcadd(bcdiv((string)$total,$headBuy['buy_rate'],8),'0.005',2).' '.esc($buyCurrency) ?></bdi>
+<br>السعر المثبت <?= (float)$headBuy['buy_rate'] ?> · المقابل <?= to_currency($total) ?><br>
+المدفوع بالعملة الأساسية. اتركه فارغًا للسداد بالكامل أو اختر آجل. عند تغيير تكلفة صنف أعد إضافته.</div><?php endif ?>
+<details style="background:#edf6f4;padding:8px" dir="rtl"><summary style="cursor:pointer">تواريخ دفعات الفاتورة</summary>
+<p>أدخل التاريخ لتتبع الدفعة بالكمية. عند الإرجاع اختر تاريخ الدفعة المردودة.</p>
+<?php foreach($cart as $key=>$r): ?><label><?= esc($r['name']) ?><input type="date" name="ops_expiry[<?= (int)$key ?>]" value="<?= esc((string)($costDraft['ops_expiry'][$key]??''),'attr') ?>" class="form-control input-sm"></label><?php endforeach ?>
+</details>
 
                     <div class="form-group form-group-sm">
                         <label id="comment_label" for="comment"><?= lang('Common.comments') ?></label>
@@ -385,6 +425,13 @@ if (isset($success)) {
                                                 'value' => $reference,
                                                 'size'  => 5
                                             ]) ?>
+                                            <?php if(!empty($repeatReference)): ?>
+                                            <label style="display:block;font-weight:normal;color:#8f4014;white-space:normal">
+                                              <input type="checkbox" name="allow_repeated_reference" value="<?= esc($repeatReference,'attr') ?>">
+                                              راجعت الفاتورة وأريد اعتماد المرجع المكرّر
+                                            </label>
+                                            <?php endif ?>
+
                                         </td>
                                     </tr>
                                 <?php } ?>
@@ -394,7 +441,7 @@ if (isset($success)) {
                                         <?= form_dropdown(
                                             'payment_type',
                                             $payment_options,
-                                            [],
+                                            $costDraft['payment_type'] ?? [],
                                             [
                                                 'id'         => 'payment_types',
                                                 'class'      => 'selectpicker show-menu-arrow',
@@ -409,7 +456,7 @@ if (isset($success)) {
                                     <td>
                                         <?= form_input([
                                             'name'  => 'amount_tendered',
-                                            'value' => '',
+                                            'value' => $costDraft['amount_tendered'] ?? '',
                                             'class' => 'form-control input-sm',
                                             'size'  => '5'
                                         ]) ?>
@@ -448,7 +495,7 @@ if (isset($success)) {
             }
 
             event.preventDefault();
-            $('#item').val('').trigger('focus');
+            document.getElementById('p-cancel')?.click();$('#item').val('').trigger('focus');
         });
         $("#item").autocomplete({
             source: '<?= esc("$controller_name/stockItemSearch") ?>',
@@ -456,8 +503,7 @@ if (isset($success)) {
             delay: 10,
             autoFocus: false,
             select: function(a, ui) {
-                $(this).val(ui.item.value);
-                $("#add_item_form").submit();
+                window.posSelectItem(ui.item.value,!ui.item.byCode && /^\d+$/.test(String(ui.item.value)));
                 return false;
             }
         });
@@ -466,14 +512,12 @@ if (isset($success)) {
 
         $('#item').keypress(function(e) {
             if (e.which == 13) {
-                $('#add_item_form').submit();
+                window.posSelectItem(this.value,false);
                 return false;
             }
         });
 
-        $('#item').blur(function() {
-            $(this).attr('value', "<?= lang('Sales.start_typing_item_name') ?>");
-        });
+
 
         $('#comment').keyup(function() {
             $.post('<?= esc("$controller_name/setComment") ?>', {
@@ -509,11 +553,18 @@ if (isset($success)) {
         });
 
         // Open the supplier list on focus/click, including when the field is empty.
-        $("#supplier").on("focus", function() {
+        $("#supplier").on("focus click", function() {
             if ($(this).val() === "<?= esc(lang(ucfirst($controller_name) . '.start_typing_supplier_name'), 'js') ?>") {
                 $(this).val("");
             }
             $(this).autocomplete("search", "");
+        });
+
+        $(document).off('keydown.marketSupplier').on('keydown.marketSupplier', function(e) {
+            if (e.key==='F4' && !$('.modal:visible').length && $('#supplier').length) {
+                e.preventDefault();
+                $('#supplier').focus().autocomplete('search','');
+            }
         });
 
         // F4 or Alt+Down opens the supplier picker; use arrows + Enter to choose.
@@ -531,6 +582,9 @@ if (isset($success)) {
         });
 
         $("#finish_receiving_button").click(function() {
+            if(this.dataset.busy)return;
+            this.dataset.busy='1';this.setAttribute('aria-disabled','true');
+            setTimeout(()=>{this.dataset.busy='';this.removeAttribute('aria-disabled')},4000);
             $('#finish_receiving_form').submit();
         });
 
@@ -553,12 +607,7 @@ if (isset($success)) {
                     $("#supplier").val(response.id);
                     $("#select_supplier_form").submit();
                 } else {
-                    $("#item").val(response.id);
-                    if (stay_open) {
-                        $("#add_item_form").ajaxSubmit();
-                    } else {
-                        $("#add_item_form").submit();
-                    }
+                window.posSelectItem(response.id,true);
                 }
             }
         }

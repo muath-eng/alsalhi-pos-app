@@ -293,6 +293,7 @@ class Config extends Secure_Controller
 
         $data['mailchimp']['lists'] = $this->_mailchimp();
 
+        $data['canStoreCopies']=$this->canManageStoreCopies();
         return view('configs/manage', $data);
     }
 
@@ -1216,4 +1217,78 @@ class Config extends Secure_Controller
 
         return in_array($column, $allowed, true) ? $column : $fallback;
     }
+
+    private function canManageStoreCopies(): bool
+    {
+        $id = (int)$this->session->get('person_id');
+        return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1','::1'], true)
+            && $id > 0 && $this->employee->isAdmin($id);
+    }
+
+    // Served under Config's existing authentication, module and session-CSRF filters.
+    public function postSnapshots(): ResponseInterface
+    {
+        $response = $this->response->noCache();
+        $fail = static fn(string $message) => ['ok'=>false, 'message'=>$message];
+        if (!$this->canManageStoreCopies() || !$this->request->isAJAX()
+            || $this->request->getMethod() !== 'POST'
+            || $this->request->getHeaderLine('Sec-Fetch-Site') === 'cross-site') {
+            return $response->setStatusCode(403)->setJSON($fail('هذا القسم متاح للمدير على جهاز المتجر الرئيسي فقط.'));
+        }
+        $payload = [];
+        foreach (['op','path','disk','id','token','destination','volume'] as $key) {
+            $v = $this->request->getPost($key);
+            if ($v !== null && (!is_string($v) || strlen($v)>1024)) {
+                return $response->setJSON($fail('اختيار غير صالح.'));
+            }
+            $payload[$key]=(string)$v;
+        }
+        $op=$payload['op'];
+        if (!in_array($op,['status','browse','select','backup','verify','copy','collect','restore'],true)) {
+            return $response->setJSON($fail('عملية غير متاحة.'));
+        }
+        $choice=hash('sha256',json_encode(array_slice($payload,1,4), JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+        if ($op==='restore') {
+            $verified=$this->session->get('verified_pos_copy');
+            $this->session->remove('verified_pos_copy');
+            if (!is_array($verified)||$verified['until']<time()||$verified['choice']!==$choice
+                ||$this->request->getPost('confirm')!=='yes'){
+                return $response->setJSON($fail('افحص النسخة مجددًا وأكّد الاستعادة.'));
+            }
+            if ($this->sale_lib->get_cart()||$this->sale_lib->getPayments()||$this->receiving_lib->get_cart()) {
+                return $response->setJSON($fail('احفظ فاتورة المبيعات أو المشتريات المفتوحة قبل الاستعادة.'));
+            }
+            $payload['confirm']=true;
+        }
+        $exe=APPPATH.'Libraries/StoreVault.exe';
+        if (!is_file($exe) || !is_callable('proc_open')) {
+            return $response->setJSON($fail('خدمة النسخ المحلية غير متوفرة. راجع تثبيت التحديث.'));
+        }
+        try {
+            set_time_limit(0);
+            ignore_user_abort(true);
+            $pipes=[];
+            $process=proc_open([$exe],[0=>['pipe','r'],1=>['pipe','w'],2=>['file','NUL','a']],$pipes,dirname($exe),null,['bypass_shell'=>true,'create_process_group'=>true]);
+            if (!is_resource($process)) throw new \RuntimeException('process');
+            fwrite($pipes[0],json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+            fclose($pipes[0]);
+            $raw=stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            if(proc_close($process)!==0)throw new \RuntimeException('worker');
+            $reply=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+            if(!is_array($reply)||!isset($reply['ok']))throw new \RuntimeException('invalid');
+            if ($reply['ok'] && $op==='verify') {
+                $this->session->set('verified_pos_copy',['choice'=>$choice,'until'=>time()+300]);
+            }
+            if ($reply['ok'] && $op==='restore') {
+                $this->employee->logout();
+            }
+            return $response->setJSON($reply);
+        } catch (\Throwable $e) {
+            log_message('error','Local store backup service: '.get_class($e));
+            return $response->setJSON($fail('تعذّر تأكيد نتيجة العملية. حدّث قائمة النسخ وتحقق منها قبل المحاولة مجددًا.'));
+        }
+    }
+
+
 }

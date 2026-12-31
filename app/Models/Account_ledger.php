@@ -17,22 +17,22 @@ class Account_ledger extends Model
 
     public function get_parties(string $type): array
     {
-        $builder = $this->db->table('people');
-        $builder->select('people.person_id, people.phone_number');
-        $builder->where('people.person_id >', 0);
+        $builder = $this->db->table('people AS party_people');
+        $builder->select('party_people.person_id, party_people.phone_number');
+        $builder->where('party_people.person_id >', 0);
 
         if ($type === 'customer') {
-            $builder->join('customers', 'customers.person_id = people.person_id');
-            $builder->where('customers.deleted', 0);
-            $builder->select('COALESCE(NULLIF(customers.company_name, ""), CONCAT(people.first_name, " ", people.last_name)) AS display_name', false);
+            $builder->join('customers AS party_customers', 'party_customers.person_id = party_people.person_id');
+            $builder->where('party_customers.deleted', 0);
+            $builder->select('COALESCE(NULLIF(party_customers.company_name, ""), CONCAT(party_people.first_name, " ", party_people.last_name)) AS display_name', false);
         } elseif ($type === 'supplier') {
-            $builder->join('suppliers', 'suppliers.person_id = people.person_id');
-            $builder->where('suppliers.deleted', 0);
-            $builder->select('COALESCE(NULLIF(suppliers.company_name, ""), CONCAT(people.first_name, " ", people.last_name)) AS display_name', false);
+            $builder->join('suppliers AS party_suppliers', 'party_suppliers.person_id = party_people.person_id');
+            $builder->where('party_suppliers.deleted', 0);
+            $builder->select('COALESCE(NULLIF(party_suppliers.company_name, ""), CONCAT(party_people.first_name, " ", party_people.last_name)) AS display_name', false);
         } else {
-            $builder->join('employees', 'employees.person_id = people.person_id');
-            $builder->where('employees.deleted', 0);
-            $builder->select('CONCAT(people.first_name, " ", people.last_name) AS display_name', false);
+            $builder->join('employees AS party_employees', 'party_employees.person_id = party_people.person_id');
+            $builder->where('party_employees.deleted', 0);
+            $builder->select('CONCAT(party_people.first_name, " ", party_people.last_name) AS display_name', false);
         }
 
         $builder->orderBy('display_name', 'asc');
@@ -60,14 +60,25 @@ class Account_ledger extends Model
 
     public function get_entries(string $type, int $personId): array
     {
-        return $this->db->table('account_ledger AS ledger')
-            ->select('ledger.*, CONCAT(people.first_name, " ", people.last_name) AS entered_by', false)
-            ->join('people', 'people.person_id = ledger.employee_id', 'left')
+        $rows = $this->db->table('account_ledger AS ledger')
+            ->select('ledger.*, CONCAT(party_people.first_name, " ", party_people.last_name) AS entered_by', false)
+            ->join('people AS party_people', 'party_people.person_id = ledger.employee_id', 'left')
             ->where('ledger.party_type', $type)
             ->where('ledger.person_id', $personId)
             ->orderBy('ledger.transaction_date', 'asc')
             ->orderBy('ledger.ledger_id', 'asc')
             ->get()->getResultArray();
+
+        foreach ($rows as &$row) {
+            $row['entry_type'] = match ($row['entry_type']) {
+                'open_dr' => 'opening_debit',
+                'open_cr' => 'opening_credit',
+                default => $row['entry_type'],
+            };
+        }
+        unset($row);
+
+        return $rows;
     }
 
     public function has_opening_entry(string $type, int $personId): bool
@@ -75,14 +86,14 @@ class Account_ledger extends Model
         return $this->db->table('account_ledger')
             ->where('party_type', $type)
             ->where('person_id', $personId)
-            ->whereIn('entry_type', ['opening_debit', 'opening_credit'])
+            ->whereIn('entry_type', ['opening_debit', 'opening_credit', 'open_dr', 'open_cr'])
             ->countAllResults() > 0;
     }
 
     public function get_balance(string $type, int $personId): float
     {
         $row = $this->db->table('account_ledger')
-            ->select("COALESCE(SUM(CASE WHEN entry_type IN ('debit', 'opening_debit') THEN amount ELSE -amount END), 0) AS balance", false)
+            ->select("COALESCE(SUM(CASE WHEN entry_type IN ('debit', 'opening_debit', 'open_dr') THEN amount ELSE -amount END), 0) AS balance", false)
             ->where('party_type', $type)
             ->where('person_id', $personId)
             ->get()->getRow();

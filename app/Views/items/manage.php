@@ -15,6 +15,7 @@ use App\Models\Employee;
 ?>
 
 <?= view('partial/header') ?>
+<?= view('market/expiry',['front'=>false]) ?>
 
 <script type="text/javascript">
     $(document).ready(function() {
@@ -143,4 +144,5 @@ use App\Models\Employee;
     <table id="table"></table>
 </div>
 
+<?= view('market/stock_fix',['fromSale'=>false,'stock_location'=>$stock_location]) ?>
 <?= view('partial/footer') ?>

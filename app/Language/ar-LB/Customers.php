@@ -4,7 +4,7 @@ return [
     'account_number'                => 'رقم الحساب',
     'account_number_duplicate'      => 'رقم الحساب هذا موجود فى قاعدة البيانات من قبل.',
     'available_points'              => 'النقاط المتاحة',
-    'available_points_value'        => '',
+    'available_points_value'        => 'قيمة النقاط المتاحة',
     'average'                       => 'معدل الصرف',
     'avg_discount'                  => 'معدل الخصم',
     'basic_information'             => 'معلومات الزبون',

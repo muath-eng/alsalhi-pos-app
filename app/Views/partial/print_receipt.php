@@ -7,6 +7,32 @@
 ?>
 
 <script type="text/javascript">
+    (() => {
+        const picker=document.createElement('label');
+        picker.className='print_hide';
+        picker.dir='rtl';
+        picker.style.cssText='display:inline-block;margin:6px;color:#183544';
+        picker.innerHTML='ورق الطباعة <select id="paper-mm" style="padding:6px"><option value="auto">حسب القالب</option><option value="58">حراري 58 ملم</option><option value="80">حراري 80 ملم</option><option value="A4">A4</option></select>';
+        const select=picker.querySelector('select'), css=document.createElement('style');
+        document.head.append(css);
+        function apply(){
+            const size=select.value;
+            const width=({58:'48mm',80:'72mm',A4:'188mm'})[size];
+            css.textContent='@media print{.print_hide{display:none!important}}';
+            if(!width)return;
+            css.textContent+='@page{size:'+(size==='A4'?'A4 portrait':'auto')+';margin:'+(size==='A4'?'10mm':'0')+'} @media print{'+
+            'html,body{min-width:0!important;margin:0!important;padding:0!important} #receipt_wrapper,#receipt_wrapper_58,.receipt_wrapper_58{box-sizing:border-box!important;width:'+width+'!important;max-width:100%!important;min-width:0!important;margin:auto!important;padding:0!important}'+
+            '#receipt_wrapper table,#receipt_wrapper_58 table{width:100%!important;table-layout:fixed}#receipt_wrapper td,#receipt_wrapper th,#receipt_wrapper_58 td,#receipt_wrapper_58 th,.sold-name,.sold-qty,.total-value{white-space:normal!important;overflow-wrap:anywhere!important;font-size:'+(size==='58'?'8pt':size==='80'?'10pt':'11pt')+'!important}#receipt_wrapper img,#receipt_wrapper_58 img{max-width:100%!important}tr{break-inside:avoid}}';
+        }
+        try{select.value=localStorage.getItem('pos-paper-width')||'auto'}catch{}
+        select.onchange=()=>{apply();try{localStorage.setItem('pos-paper-width',select.value)}catch{}};
+        apply();
+        document.addEventListener('DOMContentLoaded',()=>{
+            const bar=document.getElementById('control_buttons');
+            if(bar)bar.prepend(picker);
+            document.head.append(css);
+        });
+    })();
     function printdoc() {
         // Install Firefox addon in order to use this plugin
         if (window.jsPrintSetup) {

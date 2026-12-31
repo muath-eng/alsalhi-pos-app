@@ -66,123 +66,61 @@ use Config\OSPOS;
 
                     return $browser . ($version ? ' ' . $version : '');
                 }
-                echo esc(getBrowserNameAndVersion($_SERVER['HTTP_USER_AGENT']));
+                echo esc(getBrowserNameAndVersion($_SERVER['HTTP_USER_AGENT'] ?? ''));
                 ?><br>
-                Server Software: <?= esc($_SERVER['SERVER_SOFTWARE']) ?><br>
+                Server Software: <?= esc($_SERVER['SERVER_SOFTWARE'] ?? '') ?><br>
                 PHP Version: <?= PHP_VERSION ?><br>
                 DB Version: <?= esc($dbVersion) ?><br>
-                Server Port: <?= esc($_SERVER['SERVER_PORT']) ?><br>
+                Server Port: <?= esc($_SERVER['SERVER_PORT'] ?? '') ?><br>
                 OS: <?= php_uname('s') . ' ' . php_uname('r') ?><br><br>
             </div>
         </div>
 
         <div class="form-group form-group-sm">
-            <label class="control-label col-xs-3 col-sm-2">Permissions</label>
+            <label class="control-label col-xs-3 col-sm-2">صلاحيات الملفات</label>
             <div class="text-left col-xs-9 col-sm-10">
-                &#187; <code>[writable/logs]</code>
-                <?php $logs = WRITEPATH . 'logs/';
-                $uploads = FCPATH. 'uploads/';
-                $images = FCPATH. 'uploads/item_pics/';
-                $importCustomers = WRITEPATH . '/uploads/importCustomers.csv';
-
-                if (is_writable($logs)) {
-                    echo substr(sprintf("%o", fileperms($logs)), -4) . ' · ' . '<span class="text-success">&#x2713 Writable</span>';
-                } else {
-                    echo substr(sprintf("%o", fileperms($logs)), -4) . ' · ' . '<span class="text-danger">&#x2717 Not Writable</span>';
-                }
-
-                clearstatcache();
-                if (is_writable($logs) && substr(decoct(fileperms($logs)), -4) != 750) {
-                    echo ' · <span class="text-danger">&#x2717 Vulnerable or Incorrect Permissions</span>';
-                } else {
-                    echo ' · <span class="text-success">&#x2713 Security Check Passed</span>';
-                }
-                clearstatcache();
-                ?>
-                <br>
-                &#187; <code>[public/uploads]</code>
                 <?php
-                if (is_writable($uploads)) {
-                    echo substr(sprintf("%o", fileperms($uploads)), -4) . ' · ' . '<span class="text-success">&#x2713 Writable</span>';
-                } else {
-                    echo substr(sprintf("%o", fileperms($uploads)), -4) . ' · ' . '<span class="text-danger">&#x2717 Not Writable</span>';
-                }
-
-                clearstatcache();
-
-                if (is_writable($uploads) && substr(decoct(fileperms($uploads)), -4) != 750) {
-                    echo ' · <span class="text-danger">&#x2717 Vulnerable or Incorrect Permissions</span>';
-                } else {
-                    echo ' · <span class="text-success">&#x2713 Security Check Passed</span>';
-                }
-
-                clearstatcache();
+                // A diagnostic must never prevent access to the rest of Settings.
+                // Windows access checks are not equivalent to Unix permission bits.
+                $checks = [
+                    ['writable/logs', WRITEPATH . 'logs', true],
+                    ['public/uploads', FCPATH . 'uploads', true],
+                    ['public/uploads/item_pics', FCPATH . 'uploads/item_pics', true],
+                    ['writable/uploads/importCustomers.csv', WRITEPATH . 'uploads/importCustomers.csv', false],
+                ];
+                foreach ($checks as [$label, $path, $directory]):
+                    $present = $directory ? is_dir($path) : is_file($path);
+                    $accessible = $present && ($directory ? is_writable($path) : is_readable($path));
+                    $message = !$present
+                        ? ($directory ? 'المجلد غير موجود أو غير متاح' : 'نموذج الاستيراد غير متاح')
+                        : ($directory
+                            ? ($accessible ? 'متاح للكتابة' : 'تعذّرت الكتابة')
+                            : ($accessible ? 'متاح للقراءة' : 'تعذّرت القراءة'));
+                    $detail = '';
+                    $style = $accessible ? 'text-success' : 'text-danger';
+                    if ($present && PHP_OS_FAMILY !== 'Windows') {
+                        try {
+                            $flags = fileperms($path);
+                        } catch (\ErrorException $e) {
+                            $flags = false;
+                        }
+                        if ($flags === false) {
+                            $detail = 'تعذّر تحديد الصلاحيات';
+                            $style = 'text-danger';
+                        } else {
+                            $mode = sprintf('%04o', $flags & 07777);
+                            $detail = $mode;
+                            if (!in_array($mode, $directory ? ['0750'] : ['0640', '0660'], true)) {
+                                $detail .= ' · ' . lang('Config.security_issue');
+                                $style = 'text-danger';
+                            }
+                        }
+                    }
                 ?>
-                <br>
-                &#187; <code>[public/uploads/item_pics]</code>
-                <?php
-                if (is_writable($images)) {
-                    echo substr(sprintf("%o", fileperms($images)), -4) . ' · ' . '<span class="text-success">&#x2713 Writable</span>';
-                } else {
-                    echo substr(sprintf("%o", fileperms($images)), -4) . ' · ' . '<span class="text-danger">&#x2717 Not Writable</span>';
-                }
-
-                clearstatcache();
-
-                if (substr(decoct(fileperms($images)), -4) != 750) {
-                    echo ' · <span class="text-danger">&#x2717 Vulnerable or Incorrect Permissions</span>';
-                } else {
-                    echo ' · <span class="text-success">&#x2713 Security Check Passed</span>';
-                }
-
-                clearstatcache();
-                ?>
-                <br>
-                &#187; <code>[importCustomers.csv]</code>
-                <?php
-                if (is_readable($importCustomers)) {
-                    echo substr(sprintf("%o", fileperms($importCustomers)), -4) . ' · ' . '<span class="text-success">&#x2713 Readable</span>';
-                } else {
-                    echo substr(sprintf("%o", fileperms($importCustomers)), -4) . ' · ' . '<span class="text-danger">&#x2717 Not Readable</span>';
-                }
-                clearstatcache();
-
-                if (!((substr(decoct(fileperms($importCustomers)), -4) == 640) || (substr(decoct(fileperms($importCustomers)), -4) == 660))) {
-                    echo ' · <span class="text-danger">&#x2717 Vulnerable or Incorrect Permissions</span>';
-                } else {
-                    echo ' · <span class="text-success">&#x2713 Security Check Passed</span>';
-                }
-                clearstatcache();
-                ?>
-                <br>
-                <?php
-                if (!((substr(decoct(fileperms($logs)), -4) == 750)
-                    && (substr(decoct(fileperms($uploads)), -4) == 750)
-                    && (substr(decoct(fileperms($images)), -4) == 750)
-                    && ((substr(decoct(fileperms($importCustomers)), -4) == 640)
-                        || (substr(decoct(fileperms($importCustomers)), -4) == 660)))) {
-                    echo '<br><span class="text-danger"><strong>' . lang('Config.security_issue') . '</strong><br>' . lang('Config.perm_risk') . '</span><br>';
-                } else {
-                    echo '<br><span class="text-success"><strong>' . lang('Config.no_risk') . '</strong></span><br>';
-                }
-
-                if (substr(decoct(fileperms($logs)), -4) != 750) {
-                    echo '<br><span class="text-danger">&#187; <code>[writable/logs]</code> ' . lang('Config.is_writable') . '</span>';
-                }
-
-                if (substr(decoct(fileperms($uploads)), -4) != 750) {
-                    echo '<br><span class="text-danger">&#187; <code>[public/uploads]</code> ' . lang('Config.is_writable') . '</span>';
-                }
-
-                if (substr(decoct(fileperms($images)), -4) != 750) {
-                    echo '<br><span class="text-danger">&#187; <code>[public/uploads/item_pics]</code> ' . lang('Config.is_writable') . '</span>';
-                }
-
-                if (!((substr(decoct(fileperms($importCustomers)), -4) == 640)
-                    || (substr(decoct(fileperms($importCustomers)), -4) == 660))) {
-                    echo '<br><span class="text-danger">&#187; <code>[importCustomers.csv]</code> ' . lang('Config.is_readable') . '</span>';
-                }
-                ?>
+                    <div><code dir="ltr"><?= esc($label) ?></code>
+                    <span class="<?= $style ?>"><?= esc($message) ?></span>
+                    <?php if ($detail !== ''): ?><span class="<?= $style ?>"><?= esc($detail) ?></span><?php endif ?></div>
+                <?php endforeach; ?>
             </div>
         </div>
     </div>

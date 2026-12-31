@@ -1,3 +1,6 @@
 dist/ merge=ours
 app/Language/**/*.php merge=ours
 text=auto eol=lf
+app/Libraries/StoreVault.exe binary
+tools/r13-windows/*.cmd text eol=crlf
+tools/r13-windows/*.ps1 text eol=crlf
